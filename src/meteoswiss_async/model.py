@@ -1,20 +1,17 @@
-"""Module to define the data models from the API."""
+"""Data models for the MeteoSwiss API and OGD CSV datasets."""
 
 from __future__ import annotations
 
-import abc
 import base64
-import dataclasses
 import datetime
 import enum
-import typing
+from dataclasses import dataclass, field
+from typing import TypeVar
 
-from dataclasses_json import (
-    DataClassJsonMixin,
-    LetterCase,
-    config,
-    dataclass_json,
-)
+from mashumaro import DataClassDictMixin, field_options
+from mashumaro.config import BaseConfig
+
+from .const import MISSING_VALUE_SENTINEL, Language
 
 __all__ = [
     "CardinalDirection",
@@ -25,94 +22,125 @@ __all__ = [
     "FullOverview",
     "Graph",
     "GraphLite",
+    "HourlyForecast",
     "Icon",
+    "MeteoSwissModel",
+    "PollenData",
+    "PollenMeasurement",
+    "PollenStation",
+    "PollenType",
     "Station",
     "StationInformation",
     "StationMeasurement",
     "StationType",
-    "WarningDetail",
-    "WarningOverview",
+    "ThreeHourForecast",
     "WarnType",
+    "WarningDetail",
+    "WarningLink",
+    "WarningOverview",
     "Weather",
     "WebcamPreview",
     "WebcamPreviews",
 ]
 
-
-class TimestampMs(int):
-
-    def to_datetime(self) -> datetime.datetime:
-        """Convert timestamp into a datetime object."""
-        return datetime.datetime.fromtimestamp(self / 1000.0)
+_T = TypeVar("_T")
 
 
-@typing.dataclass_transform(kw_only_default=True)
-class Model(DataClassJsonMixin, abc.ABC):
-    """Base class for any data model.
-
-    This class makes sure that every subclass is registered as a dataclass as
-    well as implements methods to convert/parse them from Json data."""
-
-    def __init_subclass__(cls):
-        dataclasses.dataclass(frozen=True, kw_only=True)(cls)
-        dataclass_json(cls, letter_case=LetterCase.CAMEL)
-        return cls
+def _parse_timestamp_ms(value: int | float) -> datetime.datetime:
+    """Convert a Unix millisecond timestamp to a UTC-aware datetime."""
+    return datetime.datetime.fromtimestamp(value / 1000.0, tz=datetime.UTC)
 
 
-class Icon(enum.Enum):
-    """Icon representation.
+def _parse_optional_timestamp_ms(
+    value: int | float | None,
+) -> datetime.datetime | None:
+    """Convert an optional Unix millisecond timestamp to a UTC-aware datetime."""
+    if value is None:
+        return None
+    return _parse_timestamp_ms(value)
 
-    This is based on the information found in:
+
+def _parse_timestamp_ms_list(values: list[int | float]) -> list[datetime.datetime]:
+    """Convert Unix millisecond timestamps to UTC-aware datetimes."""
+    return [_parse_timestamp_ms(value) for value in values]
+
+
+def _parse_optional_float(value: float | int | None) -> float | None:
+    """Parse an optional float observation, converting sentinel 32767 to None."""
+    if value is None or value == MISSING_VALUE_SENTINEL:
+        return None
+    return float(value)
+
+
+def _parse_optional_int(value: int | float | None) -> int | None:
+    """Parse an optional int observation, converting sentinel 32767 to None."""
+    if value is None or value == MISSING_VALUE_SENTINEL:
+        return None
+    return int(value)
+
+
+def _clean_str(value: str | None) -> str | None:
+    """Strip whitespace and normalize empty CSV strings to None."""
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _parse_csv_optional_float(value: str | None) -> float | None:
+    """Parse an optional CSV float value."""
+    cleaned = _clean_str(value)
+    return None if cleaned is None else float(cleaned)
+
+
+def _parse_csv_optional_int(value: str | None) -> int | None:
+    """Parse an optional CSV int value."""
+    cleaned = _clean_str(value)
+    return None if cleaned is None else int(cleaned)
+
+
+def _get_optional(values: list[_T], index: int) -> _T | None:
+    """Return values[index] if index is in bounds, otherwise None."""
+    if 0 <= index < len(values):
+        return values[index]
+    return None
+
+
+@dataclass(frozen=True, kw_only=True)
+class MeteoSwissModel(DataClassDictMixin):
+    """Base class for deserializable MeteoSwiss data models."""
+
+    class Config(BaseConfig):
+        allow_deserialization_not_by_alias = True
+
+
+class Icon(enum.IntEnum):
+    """MeteoSwiss weather icon codes.
+
+    Based on:
     https://github.com/ms412/meteoswiss/blob/417c10ecbf7af59f856a888296e1cb6698d7fa73/documentation/icons
     """
 
+    UNKNOWN = 0
     SUNNY = 1
+    MOSTLY_SUNNY_SOME_CLOUDS = 2
+    PARTLY_SUNNY_THICK_PASSING_CLOUDS = 3
+    OVERCAST_2 = 4
+    VERY_CLOUDY_2 = 5
+    SUNNY_INTERVALS_ISOLATED_SHOWERS = 6
+    SUNNY_INTERVALS_ISOLATED_SLEET = 7
+    SUNNY_INTERVALS_SNOW_SHOWERS = 8
+    OVERCAST_SOME_RAIN_SHOWERS = 9
     OVERCAST_SOME_SLEET = 10
-    CLEAR = 101
-    SLIGHTLY_OVERCAST = 102
-    HEAVY_CLOUD_FORMATIONS = 103
-    OVERCAST = 104
-    VERY_CLOUDY = 105
-    OVERCAST_SCATTERED_SHOWERS = 106
-    OVERCAST_SCATTERED_RAIN = 107
-    OVERCAST_SNOW_SHOWERS = 108
-    OVERCAST_SOME_SHOWERS = 109
     OVERCAST_SOME_SNOW_SHOWERS = 11
-    OVERCAST_SOME_RAIN_AND_SNOW_SHOWERS = 110
-    OVERCAST_SOME_SNOW_SHOWERS_2 = 111
-    SLIGHTLY_STORMY = 112
-    STORMS = 113
-    VERY_CLOUDY_LIGHT_RAIN = 114
-    VERY_CLOUDY_LIGHT_RAIN_AND_SNOW_SHOWERS = 115
-    VERY_CLOUDY_LIGHT_SNOWFALL = 116
-    VERY_CLOUDY_INTERMITTENT_RAIN = 117
-    VERY_CLOUDY_INTERMITTENT_MIXED_RAIN = 118
-    VERY_CLOUDY_INTERMITTENT_SNOWFALL = 119
     SUNNY_INTERVALS_CHANCE_OF_THUNDERSTORMS = 12
-    VERY_CLOUDY_CONSTANT_RAIN = 120
-    VERY_CLOUDY_FREQUENT_RAIN_AND_SNOWFALL = 121
-    VERY_CLOUDY_HEAVY_SNOWFALL = 122
-    VERY_CLOUDY_SLIGHTLY_STORMY = 123
-    VERY_CLOUDY_STORMY = 124
-    VERY_CLOUDY_STORMS = 125
-    HIGH_CLOUD = 126
-    STRATUS = 127
-    FOG = 128
-    SLIGHTLY_OVERCAST_SCATTERED_SHOWERS = 129
     SUNNY_INTERVALS_POSSIBLE_THUNDERSTORMS = 13
-    SLIGHTLY_OVERCAST_SCATTERED_SNOWFALL = 130
-    SLIGHTLY_OVERCAST_RAIN_AND_SNOW_SHOWERS = 131
-    SLIGHTLY_OVERCAST_SOME_SHOWERS = 132
-    OVERCAST_FREQUENT_SNOW_SHOWERS = 133
-    OVERCAST_FREQUENT_SNOW_SHOWERS_2 = 134
-    OVERCAST_WITH_HIGH_CLOUD = 135
     VERY_CLOUDY_LIGHT_RAIN_2 = 14
     VERY_CLOUDY_LIGHT_SLEET = 15
     VERY_CLOUDY_LIGHT_SNOW_SHOWERS = 16
     VERY_CLOUDY_INTERMITTENT_RAIN_2 = 17
     VERY_CLOUDY_INTERMITTENT_SLEET = 18
     VERY_CLOUDY_INTERMITTENT_SNOW = 19
-    MOSTLY_SUNNY_SOME_CLOUDS = 2
     VERY_OVERCAST_WITH_RAIN = 20
     VERY_OVERCAST_WITH_FREQUENT_SLEET = 21
     VERY_OVERCAST_WITH_HEAVY_SNOW = 22
@@ -123,22 +151,58 @@ class Icon(enum.Enum):
     STRATUS_2 = 27
     FOG_2 = 28
     SUNNY_INTERVALS_SCATTERED_SHOWERS = 29
-    PARTLY_SUNNY_THICK_PASSING_CLOUDS = 3
     SUNNY_INTERVALS_SCATTERED_SNOW_SHOWERS = 30
     SUNNY_INTERVALS_SCATTERED_SLEET = 31
     SUNNY_INTERVALS_SOME_SHOWERS = 32
     SHORT_SUNNY_INTERVALS_FREQUENT_RAIN = 33
     SHORT_SUNNY_INTERVALS_FREQUENT_SNOWFALLS = 34
     OVERCAST_WITH_HIGH_CLOUD_2 = 35
-    OVERCAST_2 = 4
-    VERY_CLOUDY_2 = 5
-    SUNNY_INTERVALS__ISOLATED_SHOWERS = 6
-    SUNNY_INTERVALS_ISOLATED_SLEET = 7
-    SUNNY_INTERVALS_SNOW_SHOWERS = 8
-    OVERCAST_SOME_RAIN_SHOWERS = 9
+    CLEAR = 101
+    SLIGHTLY_OVERCAST = 102
+    HEAVY_CLOUD_FORMATIONS = 103
+    OVERCAST = 104
+    VERY_CLOUDY = 105
+    OVERCAST_SCATTERED_SHOWERS = 106
+    OVERCAST_SCATTERED_RAIN = 107
+    OVERCAST_SNOW_SHOWERS = 108
+    OVERCAST_SOME_SHOWERS = 109
+    OVERCAST_SOME_RAIN_AND_SNOW_SHOWERS = 110
+    OVERCAST_SOME_SNOW_SHOWERS_2 = 111
+    SLIGHTLY_STORMY = 112
+    STORMS = 113
+    VERY_CLOUDY_LIGHT_RAIN = 114
+    VERY_CLOUDY_LIGHT_RAIN_AND_SNOW_SHOWERS = 115
+    VERY_CLOUDY_LIGHT_SNOWFALL = 116
+    VERY_CLOUDY_INTERMITTENT_RAIN = 117
+    VERY_CLOUDY_INTERMITTENT_MIXED_RAIN = 118
+    VERY_CLOUDY_INTERMITTENT_SNOWFALL = 119
+    VERY_CLOUDY_CONSTANT_RAIN = 120
+    VERY_CLOUDY_FREQUENT_RAIN_AND_SNOWFALL = 121
+    VERY_CLOUDY_HEAVY_SNOWFALL = 122
+    VERY_CLOUDY_SLIGHTLY_STORMY = 123
+    VERY_CLOUDY_STORMY = 124
+    VERY_CLOUDY_STORMS = 125
+    HIGH_CLOUD = 126
+    STRATUS = 127
+    FOG = 128
+    SLIGHTLY_OVERCAST_SCATTERED_SHOWERS = 129
+    SLIGHTLY_OVERCAST_SCATTERED_SNOWFALL = 130
+    SLIGHTLY_OVERCAST_RAIN_AND_SNOW_SHOWERS = 131
+    SLIGHTLY_OVERCAST_SOME_SHOWERS = 132
+    OVERCAST_FREQUENT_SNOW_SHOWERS = 133
+    OVERCAST_FREQUENT_SNOW_SHOWERS_2 = 134
+    OVERCAST_WITH_HIGH_CLOUD = 135
+
+    @classmethod
+    def _missing_(cls, value: object) -> Icon | None:
+        if isinstance(value, int) and not isinstance(value, bool):
+            return cls.UNKNOWN
+        return None
 
 
 class Condition(enum.StrEnum):
+    """Normalized weather condition strings compatible with Home Assistant."""
+
     UNKNOWN = "unknown"
     CLEAR_NIGHT = "clear-night"
     CLOUDY = "cloudy"
@@ -157,245 +221,109 @@ class Condition(enum.StrEnum):
     EXCEPTIONAL = "exceptional"
 
     @classmethod
-    def from_icon(cls, icon: int) -> "Condition":
-        if icon in (101,):
-            return Condition.CLEAR_NIGHT
-        elif icon in (5, 35, 105, 135):
-            return Condition.CLOUDY
-        elif icon in (27, 28, 127, 128):
-            return Condition.FOG
-        elif icon in (12, 112):
-            return Condition.LIGHTNING
-        elif icon in (13, 23, 24, 25, 32, 113, 123, 124, 125, 132):
-            return Condition.LIGHTNING_RAINY
-        elif icon in (2, 3, 4, 102, 103, 104):
-            return Condition.PARTLY_CLOUDY
-        elif icon in (20, 120):
-            return Condition.POURING
-        elif icon in (6, 9, 14, 17, 29, 33, 106, 109, 114, 117, 129, 133):
-            return Condition.RAINY
-        elif icon in (
-            8,
-            11,
-            16,
-            19,
-            22,
-            30,
-            34,
-            108,
-            111,
-            116,
-            119,
-            122,
-            130,
-            134,
-        ):
-            return Condition.SNOWY
-        elif icon in (7, 10, 15, 18, 21, 31, 107, 110, 115, 118, 121, 131):
-            return Condition.SNOWY_RAINY
-        elif icon in (1, 26, 126):
-            return Condition.SUNNY
-        else:
-            return Condition.UNKNOWN
+    def from_icon(cls, icon: Icon | int | None) -> Condition:
+        """Map a MeteoSwiss icon code to a normalized Condition."""
+        if icon is None:
+            return cls.UNKNOWN
+        return _ICON_TO_CONDITION.get(int(icon), cls.UNKNOWN)
 
 
-class CurrentWeather(Model):
-    time: TimestampMs
-    icon: Icon | None = None
-    icon_v2: Icon | None = None
-    temperature: int
-
-    @property
-    def condition(self) -> Condition:
-        return Condition.from_icon(self.icon.value)
-
-
-class DayForecast(Model):
-    day_date: str
-    icon_day: Icon
-    icon_day_v2: Icon
-    temperature_max: int
-    temperature_min: int
-    precipitation: float
-
-    @property
-    def condition(self) -> Condition:
-        return Condition.from_icon(self.icon_day.value)
+_ICON_TO_CONDITION: dict[int, Condition] = {
+    **dict.fromkeys((101, 126), Condition.CLEAR_NIGHT),
+    **dict.fromkeys((5, 35, 105, 135), Condition.CLOUDY),
+    **dict.fromkeys((27, 28, 127, 128), Condition.FOG),
+    **dict.fromkeys((12, 112), Condition.LIGHTNING),
+    **dict.fromkeys(
+        (13, 23, 24, 25, 32, 113, 123, 124, 125, 132), Condition.LIGHTNING_RAINY
+    ),
+    **dict.fromkeys((2, 3, 4, 102, 103, 104), Condition.PARTLY_CLOUDY),
+    **dict.fromkeys((20, 120), Condition.POURING),
+    **dict.fromkeys(
+        (6, 9, 14, 17, 29, 33, 106, 109, 114, 117, 129, 133), Condition.RAINY
+    ),
+    **dict.fromkeys(
+        (8, 11, 16, 19, 22, 30, 34, 108, 111, 116, 119, 122, 130, 134),
+        Condition.SNOWY,
+    ),
+    **dict.fromkeys(
+        (7, 10, 15, 18, 21, 31, 107, 110, 115, 118, 121, 131),
+        Condition.SNOWY_RAINY,
+    ),
+    **dict.fromkeys((1, 26), Condition.SUNNY),
+}
 
 
 class WarnType(enum.IntEnum):
+    """MeteoSwiss warning type codes."""
+
+    UNKNOWN = -1
+    WIND = 0
     THUNDERSTORM = 1
     RAIN = 2
+    SNOW = 3
+    SLIPPERY_ROADS = 4
     FROST = 5
-    FORECAST_FIRE = 10
+    THAW = 6
+    HEAT_WAVE = 7
+    AVALANCHE = 8
+    EARTHQUAKE = 9
+    FOREST_FIRE = 10
     FLOOD = 11
-    # WIND = XX
-    # SLIPPERY_ROADS = XX
-    # HEAT_WAVE = XX
-
-
-class WarningOverview(Model):
-    warn_type: WarnType
-    warn_level: int
-
-
-class WarningDetail(WarningOverview):
-    text: str
-    html_text: str
-    valid_from: TimestampMs
-    valid_to: TimestampMs | None = None
-    ordering: str
-    outlook: bool
-
-
-class CardinalDirection(enum.Enum):
-    N = enum.auto()
-    NNE = enum.auto()
-    NE = enum.auto()
-    ENE = enum.auto()
-    E = enum.auto()
-    ESE = enum.auto()
-    SE = enum.auto()
-    SSE = enum.auto()
-    S = enum.auto()
-    SSW = enum.auto()
-    SW = enum.auto()
-    WSW = enum.auto()
-    W = enum.auto()
-    WNW = enum.auto()
-    NW = enum.auto()
-    NNW = enum.auto()
 
     @classmethod
-    def from_degrees(cls, degrees: int) -> "CardinalDirection":
-        if degrees >= 0 and degrees < 11.25:
-            return CardinalDirection.N
-        elif degrees < 33.75:
-            return CardinalDirection.NNE
-        elif degrees < 56.25:
-            return CardinalDirection.NE
-        elif degrees < 78.75:
-            return CardinalDirection.ENE
-        elif degrees < 101.25:
-            return CardinalDirection.E
-        elif degrees < 123.75:
-            return CardinalDirection.ESE
-        elif degrees < 146.25:
-            return CardinalDirection.SE
-        elif degrees < 168.75:
-            return CardinalDirection.SSE
-        elif degrees < 191.25:
-            return CardinalDirection.S
-        elif degrees < 213.75:
-            return CardinalDirection.SSW
-        elif degrees < 236.25:
-            return CardinalDirection.SW
-        elif degrees < 258.75:
-            return CardinalDirection.WSW
-        elif degrees < 281.25:
-            return CardinalDirection.W
-        elif degrees < 303.75:
-            return CardinalDirection.WNW
-        elif degrees < 326.25:
-            return CardinalDirection.NW
-        elif degrees < 348.75:
-            return CardinalDirection.NNW
-        else:
-            return CardinalDirection.N
+    def _missing_(cls, value: object) -> WarnType | None:
+        if isinstance(value, int) and not isinstance(value, bool):
+            return cls.UNKNOWN
+        return None
 
 
-class GraphLite(Model):
-    start: TimestampMs
-    precipitation_mean_10m: list[float] = dataclasses.field(
-        metadata=config(field_name="precipitation10m")
-    )
-    precipitation_min_10m: list[float]
-    precipitation_max_10m: list[float]
-    temperature_min_1h: list[float]
-    temperature_max_1h: list[float]
-    temperature_mean_1h: list[float]
-    precipitation_mean_1h: list[float]
-    precipitation_min_1h: list[float]
-    precipitation_max_1h: list[float]
+class CardinalDirection(enum.StrEnum):
+    """16-point compass cardinal directions."""
+
+    N = "N"
+    NNE = "NNE"
+    NE = "NE"
+    ENE = "ENE"
+    E = "E"
+    ESE = "ESE"
+    SE = "SE"
+    SSE = "SSE"
+    S = "S"
+    SSW = "SSW"
+    SW = "SW"
+    WSW = "WSW"
+    W = "W"
+    WNW = "WNW"
+    NW = "NW"
+    NNW = "NNW"
+
+    @classmethod
+    def from_degrees(cls, degrees: float) -> CardinalDirection:
+        """Convert wind direction in degrees to a 16-point cardinal direction."""
+        index = int((degrees % 360.0 + 11.25) // 22.5) % 16
+        return _CARDINAL_DIRECTIONS[index]
 
 
-class Graph(GraphLite):
-    start_low_resolution: TimestampMs
-    weather_icon_3h: list[Icon]
-    weather_icon_3h_v2: list[Icon]
-    wind_direction_3h: list[int]
-    wind_speed_3h: list[float]
-    sunrise: list[TimestampMs]
-    sunset: list[TimestampMs]
-
-    # Overwrite the field name that return this whole message as the field name
-    # is slightly different from the lite version.
-    precipitation_mean_1h: list[float] = dataclasses.field(
-        metadata=config(field_name="precipitation1h")
-    )
-
-    @property
-    def weather_condition_3h(self) -> list[Condition]:
-        return [
-            Condition.from_icon(icon.value) for icon in self.weather_icon_3h
-        ]
-
-    @property
-    def wind_cardinal_direction_3h(self) -> list[CardinalDirection]:
-        return [
-            CardinalDirection.from_degrees(degrees)
-            for degrees in self.wind_direction_3h
-        ]
-
-
-class Forecast(Model):
-    forecast: list[DayForecast]
-
-
-class Weather(Forecast):
-    current_weather: CurrentWeather
-    warnings_overview: list[WarningOverview]
-    warnings: list[WarningDetail]
-    graph: Graph
-
-
-class StationInformation(Model):
-    station_id: str
-    time: TimestampMs
-    temperature: float | None = None
-    wind_speed: float | None = None
-    wind_direction: int | None = None
-    wind_gust: float | None = None
-    precipitation: float | None = None
-    humidity: int | None = None
-    pressure_standard: float | None = None
-    pressure_station: float | None = None
-    pressure_sea: float | None = None
-    sunshine: int | None = None
-    dew_point: float | None = None
-    snow_new: int | None = None
-    snow_total: int | None = None
-
-    @property
-    def wind_cardinal_direction(self) -> CardinalDirection | None:
-        if self.wind_direction is None:
-            return None
-        return CardinalDirection.from_degrees(self.wind_direction)
-
-
-class FullOverview(Model):
-    forecast: dict[str, Forecast]
-    graph: dict[str, GraphLite]
-    warnings: dict[str, list[WarningDetail]]
-    current_weather: dict[str, StationInformation]
+_CARDINAL_DIRECTIONS: tuple[CardinalDirection, ...] = tuple(CardinalDirection)
 
 
 class StationType(enum.StrEnum):
+    """MeteoSwiss measurement station types."""
+
     WEATHER_STATION = "Weather station"
     PRECIPITATION_STATION = "Precipitation station"
+    UNKNOWN = "Unknown"
+
+    @classmethod
+    def _missing_(cls, value: object) -> StationType | None:
+        if isinstance(value, str):
+            return cls.UNKNOWN
+        return None
 
 
 class StationMeasurement(enum.StrEnum):
+    """Measurement categories reported by MeteoSwiss stations."""
+
     CLOUDS = "Clouds"
     DEW_POINT = "Dew point"
     FOEHN_INDEX = "Foehn index"
@@ -411,58 +339,618 @@ class StationMeasurement(enum.StrEnum):
     TEMPERATURE_5CM = "Temperature 5cm"
     VISIBILITY = "Visibility"
     WIND = "Wind"
+    UNKNOWN = "Unknown"
+
+    @classmethod
+    def _missing_(cls, value: object) -> StationMeasurement | None:
+        if isinstance(value, str):
+            return cls.UNKNOWN
+        return None
 
 
-class Station(Model):
-    name: str = dataclasses.field(metadata=config(field_name="Station"))
-    code: str = dataclasses.field(metadata=config(field_name="Abbr."))
-    wigos_id: str = dataclasses.field(metadata=config(field_name="WIGOS-ID"))
-    station_type: StationType = dataclasses.field(
-        metadata=config(field_name="Station type")
-    )
-    data_owner: str = dataclasses.field(
-        metadata=config(field_name="Data Owner")
-    )
-    data_since: str = dataclasses.field(
-        metadata=config(field_name="Data since")
-    )
-    station_height: int = dataclasses.field(
-        metadata=config(field_name="Station height m a. sea level")
-    )
-    barometric_altitude: int | None = dataclasses.field(
-        metadata=config(field_name="Barometric altitude m a. ground")
-    )
-    coordinates_east: int = dataclasses.field(
-        metadata=config(field_name="CoordinatesE")
-    )
-    coordinates_north: int = dataclasses.field(
-        metadata=config(field_name="CoordinatesN")
-    )
-    latitude: float = dataclasses.field(metadata=config(field_name="Latitude"))
-    longitude: float = dataclasses.field(
-        metadata=config(field_name="Longitude")
-    )
-    exposition: str | None = dataclasses.field(
-        metadata=config(field_name="Exposition")
-    )
-    canton: str = dataclasses.field(metadata=config(field_name="Canton"))
-    measurements: list[StationMeasurement] = dataclasses.field(
-        metadata=config(field_name="Measurements")
-    )
-    link: str = dataclasses.field(metadata=config(field_name="Link"))
+class PollenType(enum.StrEnum):
+    """Allergen types published in MeteoSwiss OGD pollen datasets."""
+
+    ALDER = "alder"
+    BIRCH = "birch"
+    HAZEL = "hazel"
+    BEECH = "beech"
+    ASH = "ash"
+    OAK = "oak"
+    GRASSES = "grasses"
 
 
-class WebcamPreview(Model):
-    station_id: str
-    station_name: str
+_POLLEN_CSV_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("alder", "kaalnuh0"),
+    ("birch", "kabetuh0"),
+    ("hazel", "kacoryh0"),
+    ("beech", "kafaguh0"),
+    ("ash", "kafraxh0"),
+    ("oak", "kaquerh0"),
+    ("grasses", "khpoach0"),
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class CurrentWeather(MeteoSwissModel):
+    """Current weather snapshot for a postal code."""
+
+    time: datetime.datetime = field(
+        metadata=field_options(deserialize=_parse_timestamp_ms)
+    )
+    temperature: float
+    icon: Icon | None = None
+    icon_v2: Icon | None = field(default=None, metadata=field_options(alias="iconV2"))
+
+    @property
+    def condition(self) -> Condition:
+        """Return the normalized condition derived from icon or icon_v2."""
+        return Condition.from_icon(self.icon if self.icon is not None else self.icon_v2)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DayForecast(MeteoSwissModel):
+    """Daily weather forecast entry."""
+
+    day_date: datetime.date = field(metadata=field_options(alias="dayDate"))
+    icon_day: Icon = field(metadata=field_options(alias="iconDay"))
+    icon_day_v2: Icon | None = field(
+        default=None, metadata=field_options(alias="iconDayV2")
+    )
+    temperature_max: float = field(metadata=field_options(alias="temperatureMax"))
+    temperature_min: float = field(metadata=field_options(alias="temperatureMin"))
+    precipitation: float
+    precipitation_min: float | None = field(
+        default=None, metadata=field_options(alias="precipitationMin")
+    )
+    precipitation_max: float | None = field(
+        default=None, metadata=field_options(alias="precipitationMax")
+    )
+
+    @property
+    def condition(self) -> Condition:
+        """Return the normalized daytime condition."""
+        return Condition.from_icon(self.icon_day)
+
+
+@dataclass(frozen=True, kw_only=True)
+class WarningLink(MeteoSwissModel):
+    """External reference link attached to a weather warning."""
+
+    text: str
+    url: str
+    alt_url: str | None = field(default=None, metadata=field_options(alias="altUrl"))
+
+
+@dataclass(frozen=True, kw_only=True)
+class WarningOverview(MeteoSwissModel):
+    """Summary entry for an active weather warning."""
+
+    warn_type: WarnType = field(metadata=field_options(alias="warnType"))
+    warn_level: int = field(metadata=field_options(alias="warnLevel"))
+
+
+@dataclass(frozen=True, kw_only=True)
+class WarningDetail(WarningOverview):
+    """Detailed weather or natural-hazard warning."""
+
+    valid_from: datetime.datetime = field(
+        metadata=field_options(alias="validFrom", deserialize=_parse_timestamp_ms)
+    )
+    valid_to: datetime.datetime | None = field(
+        default=None,
+        metadata=field_options(
+            alias="validTo", deserialize=_parse_optional_timestamp_ms
+        ),
+    )
+    text: str | None = None
+    html_text: str | None = field(
+        default=None, metadata=field_options(alias="htmlText")
+    )
+    ordering: str | None = None
+    outlook: bool = False
+    region_id: int | None = field(
+        default=None, metadata=field_options(alias="regionId")
+    )
+    links: list[WarningLink] = field(default_factory=list)
+
+
+@dataclass(frozen=True, kw_only=True)
+class HourlyForecast:
+    """Derived hourly forecast point built from Graph series."""
+
+    datetime: datetime.datetime
+    temperature: float
+    temperature_min: float | None = None
+    temperature_max: float | None = None
+    precipitation: float | None = None
+    precipitation_probability: float | None = None
+    wind_speed: float | None = None
+    wind_gust_speed: float | None = None
+    wind_direction: int | None = None
+    sunshine: float | None = None
+    icon: Icon | None = None
+
+    @property
+    def condition(self) -> Condition:
+        """Return the normalized condition for this hour."""
+        return Condition.from_icon(self.icon)
+
+    @property
+    def wind_cardinal_direction(self) -> CardinalDirection | None:
+        """Return the cardinal wind direction, if wind_direction is set."""
+        if self.wind_direction is None:
+            return None
+        return CardinalDirection.from_degrees(self.wind_direction)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ThreeHourForecast:
+    """Derived 3-hour forecast point built from Graph series."""
+
+    datetime: datetime.datetime
+    icon: Icon
+    wind_direction: int | None = None
+    wind_speed: float | None = None
+    precipitation_probability: float | None = None
+
+    @property
+    def condition(self) -> Condition:
+        """Return the normalized condition for this 3-hour interval."""
+        return Condition.from_icon(self.icon)
+
+    @property
+    def wind_cardinal_direction(self) -> CardinalDirection | None:
+        """Return the cardinal wind direction, if wind_direction is set."""
+        if self.wind_direction is None:
+            return None
+        return CardinalDirection.from_degrees(self.wind_direction)
+
+
+@dataclass(frozen=True, kw_only=True)
+class GraphLite(MeteoSwissModel):
+    """Compact graph series returned in the full overview payload."""
+
+    start: datetime.datetime = field(
+        metadata=field_options(deserialize=_parse_timestamp_ms)
+    )
+    precipitation_mean_10m: list[float] = field(
+        metadata=field_options(alias="precipitation10m")
+    )
+    precipitation_min_10m: list[float] = field(
+        metadata=field_options(alias="precipitationMin10m")
+    )
+    precipitation_max_10m: list[float] = field(
+        metadata=field_options(alias="precipitationMax10m")
+    )
+    temperature_min_1h: list[float] = field(
+        metadata=field_options(alias="temperatureMin1h")
+    )
+    temperature_max_1h: list[float] = field(
+        metadata=field_options(alias="temperatureMax1h")
+    )
+    temperature_mean_1h: list[float] = field(
+        metadata=field_options(alias="temperatureMean1h")
+    )
+    precipitation_mean_1h: list[float] = field(
+        metadata=field_options(alias="precipitationMean1h")
+    )
+    precipitation_min_1h: list[float] = field(
+        metadata=field_options(alias="precipitationMin1h")
+    )
+    precipitation_max_1h: list[float] = field(
+        metadata=field_options(alias="precipitationMax1h")
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class Graph(GraphLite):
+    """Full graph series returned in the per-PLZ weather payload."""
+
+    start_low_resolution: datetime.datetime = field(
+        metadata=field_options(
+            alias="startLowResolution", deserialize=_parse_timestamp_ms
+        )
+    )
+    weather_icon_3h: list[Icon] = field(metadata=field_options(alias="weatherIcon3h"))
+    weather_icon_3h_v2: list[Icon] = field(
+        default_factory=list, metadata=field_options(alias="weatherIcon3hV2")
+    )
+    wind_direction_3h: list[int] = field(
+        metadata=field_options(alias="windDirection3h")
+    )
+    wind_speed_3h: list[float] = field(metadata=field_options(alias="windSpeed3h"))
+    sunrise: list[datetime.datetime] = field(
+        metadata=field_options(deserialize=_parse_timestamp_ms_list)
+    )
+    sunset: list[datetime.datetime] = field(
+        metadata=field_options(deserialize=_parse_timestamp_ms_list)
+    )
+    # Full weather payloads use "precipitation1h" instead of "precipitationMean1h".
+    precipitation_mean_1h: list[float] = field(
+        metadata=field_options(alias="precipitation1h")
+    )
+    gust_speed_1h: list[float] = field(
+        default_factory=list, metadata=field_options(alias="gustSpeed1h")
+    )
+    wind_speed_1h: list[float] = field(
+        default_factory=list, metadata=field_options(alias="windSpeed1h")
+    )
+    precipitation_probability_3h: list[float] = field(
+        default_factory=list,
+        metadata=field_options(alias="precipitationProbability3h"),
+    )
+    sunshine_1h: list[float] = field(
+        default_factory=list, metadata=field_options(alias="sunshine1h")
+    )
+
+    @property
+    def weather_condition_3h(self) -> list[Condition]:
+        """Return normalized conditions for each 3-hour icon entry."""
+        return [Condition.from_icon(icon) for icon in self.weather_icon_3h]
+
+    @property
+    def wind_cardinal_direction_3h(self) -> list[CardinalDirection]:
+        """Return cardinal wind directions for each 3-hour wind direction."""
+        return [
+            CardinalDirection.from_degrees(degrees)
+            for degrees in self.wind_direction_3h
+        ]
+
+    @property
+    def three_hour_forecasts(self) -> list[ThreeHourForecast]:
+        """Return aligned 3-hour forecast entries starting at graph.start."""
+        return [
+            ThreeHourForecast(
+                datetime=self.start + datetime.timedelta(hours=3 * i),
+                icon=icon,
+                wind_direction=_get_optional(self.wind_direction_3h, i),
+                wind_speed=_get_optional(self.wind_speed_3h, i),
+                precipitation_probability=_get_optional(
+                    self.precipitation_probability_3h, i
+                ),
+            )
+            for i, icon in enumerate(self.weather_icon_3h)
+        ]
+
+    @property
+    def hourly_forecasts(self) -> list[HourlyForecast]:
+        """Return aligned hourly forecast entries starting at graph.start."""
+        forecasts: list[HourlyForecast] = []
+        for i, temperature in enumerate(self.temperature_mean_1h):
+            ts = self.start + datetime.timedelta(hours=i)
+            if ts >= self.start_low_resolution:
+                offset = int((ts - self.start_low_resolution).total_seconds() // 3600)
+                precipitation = _get_optional(self.precipitation_mean_1h, offset)
+            else:
+                bucket = self.precipitation_mean_10m[6 * i : 6 * (i + 1)]
+                precipitation = round(sum(bucket), 4) if bucket else None
+
+            idx_3h = i // 3
+            forecasts.append(
+                HourlyForecast(
+                    datetime=ts,
+                    temperature=temperature,
+                    temperature_min=_get_optional(self.temperature_min_1h, i),
+                    temperature_max=_get_optional(self.temperature_max_1h, i),
+                    precipitation=precipitation,
+                    precipitation_probability=_get_optional(
+                        self.precipitation_probability_3h, idx_3h
+                    ),
+                    wind_speed=_get_optional(self.wind_speed_1h, i),
+                    wind_gust_speed=_get_optional(self.gust_speed_1h, i),
+                    wind_direction=_get_optional(self.wind_direction_3h, idx_3h),
+                    sunshine=_get_optional(self.sunshine_1h, i),
+                    icon=_get_optional(self.weather_icon_3h, idx_3h),
+                )
+            )
+        return forecasts
+
+
+@dataclass(frozen=True, kw_only=True)
+class Forecast(MeteoSwissModel):
+    """Multi-day forecast wrapper."""
+
+    forecast: list[DayForecast]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Weather(Forecast):
+    """Full weather payload for a postal code."""
+
+    current_weather: CurrentWeather = field(
+        metadata=field_options(alias="currentWeather")
+    )
+    warnings_overview: list[WarningOverview] = field(
+        default_factory=list, metadata=field_options(alias="warningsOverview")
+    )
+    warnings: list[WarningDetail] = field(default_factory=list)
+    graph: Graph
+
+
+@dataclass(frozen=True, kw_only=True)
+class StationInformation(MeteoSwissModel):
+    """Live measurement snapshot from a MeteoSwiss ground station."""
+
+    station_id: str = field(metadata=field_options(alias="stationId"))
+    time: datetime.datetime = field(
+        metadata=field_options(deserialize=_parse_timestamp_ms)
+    )
+    temperature: float | None = field(
+        default=None, metadata=field_options(deserialize=_parse_optional_float)
+    )
+    wind_speed: float | None = field(
+        default=None,
+        metadata=field_options(alias="windSpeed", deserialize=_parse_optional_float),
+    )
+    wind_direction: int | None = field(
+        default=None,
+        metadata=field_options(alias="windDirection", deserialize=_parse_optional_int),
+    )
+    wind_gust: float | None = field(
+        default=None,
+        metadata=field_options(alias="windGust", deserialize=_parse_optional_float),
+    )
+    precipitation: float | None = field(
+        default=None, metadata=field_options(deserialize=_parse_optional_float)
+    )
+    humidity: int | None = field(
+        default=None, metadata=field_options(deserialize=_parse_optional_int)
+    )
+    pressure_standard: float | None = field(
+        default=None,
+        metadata=field_options(
+            alias="pressureStandard", deserialize=_parse_optional_float
+        ),
+    )
+    pressure_station: float | None = field(
+        default=None,
+        metadata=field_options(
+            alias="pressureStation", deserialize=_parse_optional_float
+        ),
+    )
+    pressure_sea: float | None = field(
+        default=None,
+        metadata=field_options(alias="pressureSea", deserialize=_parse_optional_float),
+    )
+    sunshine: int | None = field(
+        default=None, metadata=field_options(deserialize=_parse_optional_int)
+    )
+    dew_point: float | None = field(
+        default=None,
+        metadata=field_options(alias="dewPoint", deserialize=_parse_optional_float),
+    )
+    snow_new: int | None = field(
+        default=None,
+        metadata=field_options(alias="snowNew", deserialize=_parse_optional_int),
+    )
+    snow_total: int | None = field(
+        default=None,
+        metadata=field_options(alias="snowTotal", deserialize=_parse_optional_int),
+    )
+    global_radiation: float | None = field(
+        default=None,
+        metadata=field_options(
+            alias="globalStrahlung", deserialize=_parse_optional_float
+        ),
+    )
+
+    @property
+    def wind_cardinal_direction(self) -> CardinalDirection | None:
+        """Return the cardinal wind direction, if wind_direction is set."""
+        if self.wind_direction is None:
+            return None
+        return CardinalDirection.from_degrees(self.wind_direction)
+
+
+@dataclass(frozen=True, kw_only=True)
+class FullOverview(MeteoSwissModel):
+    """Full Swiss overview payload indexed by PLZ and station code."""
+
+    forecast: dict[str, Forecast]
+    graph: dict[str, GraphLite]
+    warnings: dict[str, list[WarningDetail]]
+    current_weather: dict[str, StationInformation] = field(
+        metadata=field_options(alias="currentWeather")
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class Station(MeteoSwissModel):
+    """Metadata for an automatic MeteoSwiss measurement station."""
+
+    name: str = field(metadata=field_options(alias="Station"))
+    code: str = field(metadata=field_options(alias="Abbr."))
+    wigos_id: str | None = field(default=None, metadata=field_options(alias="WIGOS-ID"))
+    station_type: StationType = field(metadata=field_options(alias="Station type"))
+    data_owner: str = field(metadata=field_options(alias="Data Owner"))
+    data_since: str | None = field(
+        default=None, metadata=field_options(alias="Data since")
+    )
+    station_height: int = field(
+        metadata=field_options(alias="Station height m a. sea level")
+    )
+    barometric_altitude: int | None = field(
+        default=None,
+        metadata=field_options(alias="Barometric altitude m a. ground"),
+    )
+    coordinates_east: int = field(metadata=field_options(alias="CoordinatesE"))
+    coordinates_north: int = field(metadata=field_options(alias="CoordinatesN"))
+    latitude: float = field(metadata=field_options(alias="Latitude"))
+    longitude: float = field(metadata=field_options(alias="Longitude"))
+    exposition: str | None = field(
+        default=None, metadata=field_options(alias="Exposition")
+    )
+    canton: str = field(metadata=field_options(alias="Canton"))
+    measurements: list[StationMeasurement] = field(
+        default_factory=list, metadata=field_options(alias="Measurements")
+    )
+    link: str = field(metadata=field_options(alias="Link"))
+
+    @classmethod
+    def from_csv_row(cls, row: dict[str, str | None]) -> Station:
+        """Build a Station instance from a DictReader row."""
+        raw_measurements = _clean_str(row.get("Measurements"))
+        measurements = (
+            [
+                StationMeasurement(item.strip())
+                for item in raw_measurements.split(",")
+                if item.strip()
+            ]
+            if raw_measurements is not None
+            else []
+        )
+        return cls(
+            name=(row.get("Station") or "").strip(),
+            code=(row.get("Abbr.") or "").strip(),
+            wigos_id=_clean_str(row.get("WIGOS-ID")),
+            station_type=StationType((row.get("Station type") or "").strip()),
+            data_owner=(row.get("Data Owner") or "").strip(),
+            data_since=_clean_str(row.get("Data since")),
+            station_height=int(
+                (row.get("Station height m a. sea level") or "").strip()
+            ),
+            barometric_altitude=_parse_csv_optional_int(
+                row.get("Barometric altitude m a. ground")
+            ),
+            coordinates_east=int((row.get("CoordinatesE") or "").strip()),
+            coordinates_north=int((row.get("CoordinatesN") or "").strip()),
+            latitude=float((row.get("Latitude") or "").strip()),
+            longitude=float((row.get("Longitude") or "").strip()),
+            exposition=_clean_str(row.get("Exposition")),
+            canton=(row.get("Canton") or "").strip(),
+            measurements=measurements,
+            link=(row.get("Link") or "").strip(),
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class WebcamPreview(MeteoSwissModel):
+    """Webcam preview metadata and base64-encoded thumbnail."""
+
+    station_id: str = field(metadata=field_options(alias="stationId"))
+    station_name: str = field(metadata=field_options(alias="stationName"))
     lat: float
     lon: float
-    preview_base64: str
+    preview_base64: str = field(metadata=field_options(alias="previewBase64"))
 
     @property
     def preview_image_bytes(self) -> bytes:
+        """Decode the base64 preview thumbnail into raw bytes."""
         return base64.b64decode(self.preview_base64)
 
 
-class WebcamPreviews(Model):
+@dataclass(frozen=True, kw_only=True)
+class WebcamPreviews(MeteoSwissModel):
+    """Collection of webcam preview entries."""
+
     stations: list[WebcamPreview]
+
+
+@dataclass(frozen=True, kw_only=True)
+class PollenStation(MeteoSwissModel):
+    """Metadata for a MeteoSwiss OGD pollen monitoring station."""
+
+    code: str
+    name: str
+    canton: str
+    wigos_id: str | None = None
+    station_type: str
+    data_owner: str
+    data_since: str | None = None
+    station_height: float | None = None
+    coordinates_east: float
+    coordinates_north: float
+    latitude: float
+    longitude: float
+    exposition: str | None = None
+    link: str | None = None
+
+    @classmethod
+    def from_csv_row(
+        cls,
+        row: dict[str, str | None],
+        *,
+        language: Language = Language.EN,
+    ) -> PollenStation:
+        """Build a PollenStation instance from an OGD metadata CSV row."""
+        lang = language.value
+        return cls(
+            code=(row.get("station_abbr") or "").strip(),
+            name=(row.get("station_name") or "").strip(),
+            canton=(row.get("station_canton") or "").strip(),
+            wigos_id=_clean_str(row.get("station_wigos_id")),
+            station_type=(row.get(f"station_type_{lang}") or "").strip(),
+            data_owner=(row.get("station_dataowner") or "").strip(),
+            data_since=_clean_str(row.get("station_data_since")),
+            station_height=_parse_csv_optional_float(row.get("station_height_masl")),
+            coordinates_east=float(
+                (row.get("station_coordinates_lv95_east") or "").strip()
+            ),
+            coordinates_north=float(
+                (row.get("station_coordinates_lv95_north") or "").strip()
+            ),
+            latitude=float((row.get("station_coordinates_wgs84_lat") or "").strip()),
+            longitude=float((row.get("station_coordinates_wgs84_lon") or "").strip()),
+            exposition=_clean_str(row.get(f"station_exposition_{lang}")),
+            link=_clean_str(row.get(f"station_url_{lang}")),
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PollenMeasurement(MeteoSwissModel):
+    """Hourly pollen concentration measurements for one station."""
+
+    station_code: str
+    timestamp: datetime.datetime
+    alder: float | None = None
+    birch: float | None = None
+    hazel: float | None = None
+    beech: float | None = None
+    ash: float | None = None
+    oak: float | None = None
+    grasses: float | None = None
+
+    def as_dict(self) -> dict[PollenType, float | None]:
+        """Return pollen concentrations keyed by PollenType."""
+        return {
+            PollenType.ALDER: self.alder,
+            PollenType.BIRCH: self.birch,
+            PollenType.HAZEL: self.hazel,
+            PollenType.BEECH: self.beech,
+            PollenType.ASH: self.ash,
+            PollenType.OAK: self.oak,
+            PollenType.GRASSES: self.grasses,
+        }
+
+    @classmethod
+    def from_csv_row(cls, row: dict[str, str | None]) -> PollenMeasurement:
+        """Build a PollenMeasurement from an OGD hourly CSV row."""
+        raw_ts = (row.get("reference_timestamp") or "").strip()
+        timestamp = datetime.datetime.strptime(raw_ts, "%d.%m.%Y %H:%M").replace(
+            tzinfo=datetime.UTC
+        )
+        values = {
+            attr: _parse_csv_optional_float(row.get(column))
+            for attr, column in _POLLEN_CSV_COLUMNS
+        }
+        return cls(
+            station_code=(row.get("station_abbr") or "").strip(),
+            timestamp=timestamp,
+            **values,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PollenData(MeteoSwissModel):
+    """Collection of hourly pollen measurements for a station."""
+
+    station_code: str
+    measurements: list[PollenMeasurement]
+
+    @property
+    def latest(self) -> PollenMeasurement | None:
+        """Return the measurement with the latest timestamp, or None if empty."""
+        if not self.measurements:
+            return None
+        return max(self.measurements, key=lambda measurement: measurement.timestamp)

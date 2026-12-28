@@ -1,0 +1,121 @@
+{
+  "currentWeather": {
+    "KLO": {
+      "dewPoint": 5.4,
+      "globalStrahlung": 2,
+      "humidity": 81,
+      "precipitation": 0.0,
+      "pressureSea": 1023.9,
+      "pressureStandard": 1023.2,
+      "pressureStation": 972.5,
+      "snowNew": 32767,
+      "snowTotal": 32767,
+      "stationId": "KLO",
+      "sunshine": 0,
+      "temperature": 8.4,
+      "time": 1798478400000,
+      "windDirection": 244,
+      "windGust": 34.6,
+      "windSpeed": 18.4
+    }
+  },
+  "forecast": {
+    "815200": {
+      "forecast": [
+        {
+          "dayDate": "2026-12-28",
+          "iconDay": 6,
+          "iconDayV2": 6,
+          "precipitation": 0.6,
+          "precipitationMax": 0.8,
+          "precipitationMin": 0.6,
+          "temperatureMax": 10,
+          "temperatureMin": 6
+        },
+        {
+          "dayDate": "2026-12-29",
+          "iconDay": 35,
+          "iconDayV2": 35,
+          "precipitation": 1.2,
+          "precipitationMax": 2.4,
+          "precipitationMin": 0.4,
+          "temperatureMax": 7,
+          "temperatureMin": 2
+        }
+      ]
+    }
+  },
+  "graph": {
+    "815200": {
+      "start": 1798459200000,
+      "precipitation10m": [
+        0.0,
+        0.1,
+        0.0,
+        0.2,
+        0.1,
+        0.0
+      ],
+      "precipitationMin10m": [
+        0.0,
+        0.0,
+        0.0,
+        0.1,
+        0.0,
+        0.0
+      ],
+      "precipitationMax10m": [
+        0.1,
+        0.2,
+        0.1,
+        0.3,
+        0.2,
+        0.1
+      ],
+      "precipitationMean1h": [
+        0.4,
+        0.8,
+        0.0
+      ],
+      "precipitationMin1h": [
+        0.1,
+        0.3,
+        0.0
+      ],
+      "precipitationMax1h": [
+        0.7,
+        1.2,
+        0.1
+      ],
+      "temperatureMin1h": [
+        5.5,
+        5.8,
+        6.2
+      ],
+      "temperatureMax1h": [
+        6.5,
+        6.9,
+        7.4
+      ],
+      "temperatureMean1h": [
+        6.0,
+        6.3,
+        6.8
+      ]
+    }
+  },
+  "warnings": {
+    "815200": [
+      {
+        "warnType": 2,
+        "warnLevel": 3,
+        "validFrom": 1798473600000,
+        "validTo": 1798560000000,
+        "ordering": "a3l1798473600000",
+        "outlook": false,
+        "text": "Heavy rain expected in the Zurich region.",
+        "htmlText": "<p>Heavy rain expected in the Zurich region.</p>"
+      }
+    ]
+  }
+}

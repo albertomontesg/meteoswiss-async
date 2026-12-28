@@ -1,0 +1,248 @@
+{
+  "currentWeather": {
+    "icon": 101,
+    "iconV2": 101,
+    "temperature": 9.2,
+    "time": 1798477800000
+  },
+  "forecast": [
+    {
+      "dayDate": "2026-12-28",
+      "iconDay": 6,
+      "iconDayV2": 6,
+      "precipitation": 0.6,
+      "precipitationMax": 0.8,
+      "precipitationMin": 0.6,
+      "temperatureMax": 10,
+      "temperatureMin": 6
+    },
+    {
+      "dayDate": "2026-12-29",
+      "iconDay": 35,
+      "iconDayV2": 35,
+      "precipitation": 1.2,
+      "precipitationMax": 2.4,
+      "precipitationMin": 0.4,
+      "temperatureMax": 7,
+      "temperatureMin": 2
+    },
+    {
+      "dayDate": "2026-12-30",
+      "iconDay": 2,
+      "iconDayV2": 2,
+      "precipitation": 0.0,
+      "precipitationMax": 0.0,
+      "precipitationMin": 0.0,
+      "temperatureMax": 5,
+      "temperatureMin": -1
+    }
+  ],
+  "graph": {
+    "start": 1798459200000,
+    "startLowResolution": 1798466400000,
+    "precipitation10m": [
+      0.1,
+      0.1,
+      0.0,
+      0.2,
+      0.1,
+      0.1,
+      0.2,
+      0.2,
+      0.3,
+      0.2,
+      0.1,
+      0.2
+    ],
+    "precipitationMin10m": [
+      0.0,
+      0.0,
+      0.0,
+      0.1,
+      0.0,
+      0.0,
+      0.1,
+      0.1,
+      0.2,
+      0.1,
+      0.0,
+      0.1
+    ],
+    "precipitationMax10m": [
+      0.2,
+      0.2,
+      0.1,
+      0.3,
+      0.2,
+      0.2,
+      0.3,
+      0.3,
+      0.4,
+      0.3,
+      0.2,
+      0.3
+    ],
+    "precipitation1h": [
+      0.5,
+      1.0,
+      0.0,
+      0.2
+    ],
+    "precipitationMin1h": [
+      0.2,
+      0.6,
+      0.0,
+      0.0
+    ],
+    "precipitationMax1h": [
+      0.8,
+      1.5,
+      0.1,
+      0.5
+    ],
+    "temperatureMin1h": [
+      5.5,
+      5.8,
+      6.2,
+      6.8,
+      7.0,
+      6.4
+    ],
+    "temperatureMax1h": [
+      6.5,
+      6.9,
+      7.4,
+      8.1,
+      8.2,
+      7.5
+    ],
+    "temperatureMean1h": [
+      6.0,
+      6.3,
+      6.8,
+      7.4,
+      7.6,
+      6.9
+    ],
+    "gustSpeed1h": [
+      23.8,
+      26.2,
+      23.7,
+      25.3,
+      20.1,
+      18.4
+    ],
+    "gustSpeed1hq10": [
+      19.0,
+      20.5,
+      18.8,
+      19.9,
+      15.2,
+      14.0
+    ],
+    "windSpeed1h": [
+      10.9,
+      12.1,
+      12.2,
+      12.5,
+      9.8,
+      8.4
+    ],
+    "sunshine1h": [
+      0,
+      10,
+      25,
+      40,
+      15,
+      0
+    ],
+    "precipitationProbability3h": [
+      20.0,
+      80.0
+    ],
+    "weatherIcon3h": [
+      105,
+      6
+    ],
+    "weatherIcon3hV2": [
+      105,
+      6
+    ],
+    "windDirection3h": [
+      240,
+      217
+    ],
+    "windSpeed3h": [
+      10.9,
+      14.0
+    ],
+    "sunrise": [
+      1798441977443,
+      1798528388046
+    ],
+    "sunset": [
+      1798472498528,
+      1798558947232
+    ]
+  },
+  "warningsOverview": [
+    {
+      "warnType": 2,
+      "warnLevel": 3
+    },
+    {
+      "warnType": 8,
+      "warnLevel": 2
+    }
+  ],
+  "warnings": [
+    {
+      "warnType": 2,
+      "warnLevel": 3,
+      "validFrom": 1798473600000,
+      "validTo": 1798560000000,
+      "ordering": "a3l1798473600000",
+      "outlook": false,
+      "text": "Heavy rain expected in the Zurich region.",
+      "htmlText": "<p>Heavy rain expected in the Zurich region.</p>"
+    },
+    {
+      "links": [
+        {
+          "altUrl": "https://www.slf.ch/qr/wr",
+          "text": "Avalanche bulletin © WSL Institute for Snow and Avalanche Research SLF",
+          "url": "slfwhiterisk://open?bulletin"
+        },
+        {
+          "text": "General recommendations",
+          "url": "https://www.natural-hazards.ch/home/dealing-with-natural-hazards/avalanches.html?utm_source=app&utm_medium=referral&utm_campaign=warning#before-avalanche"
+        }
+      ],
+      "ordering": "a4l1798473600000",
+      "outlook": false,
+      "regionId": 4222,
+      "validFrom": 1798473600000,
+      "validTo": 1798560000000,
+      "warnLevel": 2,
+      "warnType": 8
+    }
+  ],
+  "klimaGraph": {
+    "plz": 815200,
+    "precipitationGraphValues": {
+      "abs": [
+        41.4,
+        49.4
+      ]
+    }
+  },
+  "spotlights": [
+    {
+      "stationId": "KLO",
+      "stationName": "Zürich / Kloten",
+      "type": "SUNSHINE",
+      "value": 217.4,
+      "unit": "h"
+    }
+  ]
+}
