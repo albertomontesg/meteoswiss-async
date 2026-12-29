@@ -398,6 +398,7 @@ async def _dispatch_async(
                     tz=tz,
                     hourly_limit=args.hourly,
                     days_limit=args.days,
+                    postal_code=plz,
                 ),
                 None,
             )
@@ -406,7 +407,11 @@ async def _dispatch_async(
             coords = _parse_coords(args.lat, args.lon)
             plz, loc = await _resolve_plz_and_location(client, args.query, coords)
             weather = await client.get_weather(postal_code=plz)
-            return "warnings", serialize_warnings(weather, location=loc, tz=tz), None
+            return (
+                "warnings",
+                serialize_warnings(weather, location=loc, tz=tz, postal_code=plz),
+                None,
+            )
 
         if command == "station":
             coords = _parse_coords(args.lat, args.lon)
@@ -522,6 +527,7 @@ async def _dispatch_async(
             if args.station is not None and coords is not None:
                 raise ValueError("Provide either --station or --lat/--lon, not both.")
             previews = list((await client.get_webcam_previews()).stations)
+            webcam_distances: dict[str, float] | None = None
             if args.station is not None:
                 norm_id = normalize_station_code(args.station)
                 previews = [p for p in previews if p.station_id.upper() == norm_id]
@@ -532,13 +538,15 @@ async def _dispatch_async(
             elif coords is not None:
                 if not previews:
                     raise MeteoSwissNotFoundError("No webcams available", status=404)
-                nearest = min(
-                    previews,
-                    key=lambda p: haversine_distance_km(
+                cam_dists = {
+                    p.station_id: haversine_distance_km(
                         coords[0], coords[1], p.lat, p.lon
-                    ),
-                )
+                    )
+                    for p in previews
+                }
+                nearest = min(previews, key=lambda p: cam_dists[p.station_id])
                 previews = [nearest]
+                webcam_distances = {nearest.station_id: cam_dists[nearest.station_id]}
             preview_bytes: bytes | None = None
             if args.save_path is not None:
                 if not previews:
@@ -546,7 +554,11 @@ async def _dispatch_async(
                         "No webcam preview available to save", status=404
                     )
                 preview_bytes = previews[0].preview_image_bytes
-            return "webcams", serialize_webcams(previews), preview_bytes
+            return (
+                "webcams",
+                serialize_webcams(previews, distances_km=webcam_distances),
+                preview_bytes,
+            )
 
     raise _UsageError(f"Unknown command: {command!r}")
 

@@ -74,6 +74,17 @@ def _serialize_warnings(
     return overview, details
 
 
+def _preferred_link_url(link: Mapping[str, Any]) -> str:
+    """Prefer an HTTP(S) URL (falling back to alt_url over mobile app schemes)."""
+    url = str(link.get("url") or "").strip()
+    alt_url = str(link.get("alt_url") or "").strip()
+    if url.startswith(("http://", "https://")):
+        return url
+    if alt_url.startswith(("http://", "https://")):
+        return alt_url
+    return url or alt_url
+
+
 def serialize_weather(
     weather: Weather,
     *,
@@ -81,6 +92,7 @@ def serialize_weather(
     tz: ZoneInfo,
     hourly_limit: int,
     days_limit: int,
+    postal_code: str | None = None,
 ) -> dict[str, Any]:
     """Serialize a Weather payload into a JSON-compatible dictionary."""
     cw = weather.current_weather
@@ -97,8 +109,19 @@ def serialize_weather(
         entry["condition"] = day.condition.value
         forecast_days.append(entry)
 
+    obs_utc = (
+        cw.time.replace(tzinfo=datetime.UTC)
+        if cw.time.tzinfo is None
+        else cw.time.astimezone(datetime.UTC)
+    )
+    current_hour = obs_utc.replace(minute=0, second=0, microsecond=0)
+
+    all_hourly = weather.graph.hourly_forecasts
+    upcoming_hourly = [h for h in all_hourly if h.datetime >= current_hour]
+    selected_hourly = upcoming_hourly if upcoming_hourly else all_hourly
+
     hourly_items: list[dict[str, Any]] = []
-    for hour in weather.graph.hourly_forecasts[: max(0, hourly_limit)]:
+    for hour in selected_hourly[: max(0, hourly_limit)]:
         entry = hour.to_dict()
         entry["condition"] = hour.condition.value
         entry["wind_cardinal_direction"] = (
@@ -110,8 +133,16 @@ def serialize_weather(
         entry["datetime_local"] = _format_local(hour.datetime, tz)
         hourly_items.append(entry)
 
+    all_three_hour = weather.graph.three_hour_forecasts
+    upcoming_three_hour = [
+        slot
+        for slot in all_three_hour
+        if slot.datetime + datetime.timedelta(hours=3) > obs_utc
+    ]
+    selected_three_hour = upcoming_three_hour if upcoming_three_hour else all_three_hour
+
     three_hour_items: list[dict[str, Any]] = []
-    for slot in weather.graph.three_hour_forecasts:
+    for slot in selected_three_hour:
         entry = slot.to_dict()
         entry["condition"] = slot.condition.value
         entry["wind_cardinal_direction"] = (
@@ -123,7 +154,14 @@ def serialize_weather(
         entry["datetime_local"] = _format_local(slot.datetime, tz)
         three_hour_items.append(entry)
 
+    resolved_postal = (
+        location.postal_code
+        if location is not None
+        else (postal_code[:4] if postal_code else None)
+    )
+
     return {
+        "postal_code": resolved_postal,
         "location": location.to_dict() if location is not None else None,
         "current_weather": current_dict,
         "warnings_overview": overview,
@@ -149,10 +187,17 @@ def serialize_warnings(
     *,
     location: Location | None,
     tz: ZoneInfo,
+    postal_code: str | None = None,
 ) -> dict[str, Any]:
     """Serialize active weather warnings into a JSON-compatible dictionary."""
     overview, warnings = _serialize_warnings(weather, tz)
+    resolved_postal = (
+        location.postal_code
+        if location is not None
+        else (postal_code[:4] if postal_code else None)
+    )
     return {
+        "postal_code": resolved_postal,
         "location": location.to_dict() if location is not None else None,
         "count": len(warnings),
         "warnings_overview": overview,
@@ -259,19 +304,21 @@ def serialize_webcams(
     previews: Sequence[WebcamPreview],
     *,
     saved_path: str | None = None,
+    distances_km: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Serialize webcam preview metadata without embedding base64 payloads."""
     items: list[dict[str, Any]] = []
     for preview in previews:
-        items.append(
-            {
-                "station_id": preview.station_id,
-                "station_name": preview.station_name,
-                "lat": preview.lat,
-                "lon": preview.lon,
-                "preview_size_bytes": len(preview.preview_image_bytes),
-            }
-        )
+        entry: dict[str, Any] = {
+            "station_id": preview.station_id,
+            "station_name": preview.station_name,
+            "lat": preview.lat,
+            "lon": preview.lon,
+            "preview_size_bytes": len(preview.preview_image_bytes),
+        }
+        if distances_km is not None and preview.station_id in distances_km:
+            entry["distance_km"] = round(distances_km[preview.station_id], 2)
+        items.append(entry)
     return {
         "count": len(items),
         "saved_path": saved_path,
@@ -279,13 +326,23 @@ def serialize_webcams(
     }
 
 
-def format_json_success(command: str, data: dict[str, Any]) -> str:
+def format_json_success(
+    command: str,
+    data: dict[str, Any],
+    *,
+    source: str | None = None,
+) -> str:
     """Wrap command output in the JSON v1 success envelope."""
+    resolved_source = (
+        source
+        if source is not None
+        else ("swisstopo (geo.admin.ch)" if command == "location" else "MeteoSwiss")
+    )
     payload = {
         "ok": True,
         "schema_version": SCHEMA_VERSION,
         "command": command,
-        "source": "MeteoSwiss",
+        "source": resolved_source,
         "data": data,
     }
     return json.dumps(payload, ensure_ascii=False, indent=2)
@@ -336,17 +393,19 @@ def _fmt_num(value: Any, unit: str = "", digits: int = 1) -> str:
     return f"{value}{unit}"
 
 
-def _location_heading(location: Mapping[str, Any] | None) -> str:
+def _location_heading(
+    location: Mapping[str, Any] | None, *, postal_code: str | None = None
+) -> str:
     if not location:
-        return "Switzerland"
+        return f"PLZ {postal_code[:4]}" if postal_code else "Switzerland"
     name = str(location.get("name") or "").strip()
-    postal_code = str(location.get("postal_code") or "").strip()
+    plz_code = str(location.get("postal_code") or "").strip()
     canton = location.get("canton")
     parts: list[str] = []
     if name:
         parts.append(name)
-    if postal_code:
-        parts.append(f"({postal_code})")
+    if plz_code:
+        parts.append(f"({plz_code})")
     if canton:
         parts.append(f"[{canton}]")
     return " ".join(parts) if parts else str(location.get("plz") or "Switzerland")
@@ -374,18 +433,20 @@ def _render_warnings_md(warnings: Sequence[Mapping[str, Any]], tz: ZoneInfo) -> 
             lines.append(f"  {text}")
         links = warning.get("links") or []
         if links and not text:
-            link_labels = ", ".join(
-                f"[{lk.get('text', 'link')}]({lk.get('url', '')})"
-                for lk in links
-                if isinstance(lk, Mapping) and lk.get("url")
-            )
-            if link_labels:
-                lines.append(f"  Links: {link_labels}")
+            rendered_links: list[str] = []
+            for lk in links:
+                if not isinstance(lk, Mapping):
+                    continue
+                href = _preferred_link_url(lk)
+                if href:
+                    rendered_links.append(f"[{lk.get('text', 'link')}]({href})")
+            if rendered_links:
+                lines.append(f"  Links: {', '.join(rendered_links)}")
     return "\n".join(lines)
 
 
 def _render_weather_md(data: Mapping[str, Any], tz: ZoneInfo) -> str:
-    loc = _location_heading(data.get("location"))
+    loc = _location_heading(data.get("location"), postal_code=data.get("postal_code"))
     cw = data.get("current_weather") or {}
     lines = [f"# Weather — {loc}", ""]
     temp = _fmt_num(cw.get("temperature"), " °C")
@@ -591,6 +652,7 @@ def _render_locations_md(data: Mapping[str, Any]) -> str:
                 f"| {_fmt_num(loc.get('latitude'), '', digits=5)} "
                 f"| {_fmt_num(loc.get('longitude'), '', digits=5)} |"
             )
+    lines.extend(["", "*Source: swisstopo (geo.admin.ch)*"])
     return "\n".join(lines)
 
 
@@ -603,19 +665,23 @@ def _render_webcams_md(data: Mapping[str, Any]) -> str:
     if not webcams:
         lines.append("No webcam previews found.")
     else:
-        lines.extend(
-            [
-                "| Station | Name | Lat | Lon | Size |",
-                "| --- | --- | --- | --- | --- |",
-            ]
-        )
+        has_dist = any("distance_km" in c for c in webcams if isinstance(c, Mapping))
+        header = "| Station | Name | Lat | Lon | Size |"
+        sep = "| --- | --- | --- | --- | --- |"
+        if has_dist:
+            header += " Distance |"
+            sep += " --- |"
+        lines.extend([header, sep])
         for cam in webcams:
-            lines.append(
+            row = (
                 f"| `{cam.get('station_id', '')}` | {cam.get('station_name', '')} "
                 f"| {_fmt_num(cam.get('lat'), '', digits=4)} "
                 f"| {_fmt_num(cam.get('lon'), '', digits=4)} "
                 f"| {_fmt_num(cam.get('preview_size_bytes'), ' B', digits=0)} |"
             )
+            if has_dist:
+                row += f" {_fmt_num(cam.get('distance_km'), ' km', digits=2)} |"
+            lines.append(row)
     lines.extend(["", "*Source: MeteoSwiss*"])
     return "\n".join(lines)
 
@@ -625,7 +691,9 @@ def render_markdown(command: str, data: dict[str, Any], *, tz: ZoneInfo) -> str:
     if command == "weather":
         return _render_weather_md(data, tz)
     if command == "warnings":
-        loc = _location_heading(data.get("location"))
+        loc = _location_heading(
+            data.get("location"), postal_code=data.get("postal_code")
+        )
         warnings = data.get("warnings") or []
         return (
             f"# Warnings — {loc}\n\n"

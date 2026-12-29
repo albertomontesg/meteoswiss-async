@@ -93,6 +93,7 @@ class MockApiState:
     plz_headers: dict[str, str] = field(default_factory=dict)
     plz_delay: float = 0.0
     plz_drop_warnings: bool = False
+    plz_current_time_ms: int | None = None
     empty_webcams: bool = False
     empty_pollen: bool = False
     empty_locations: bool = False
@@ -139,6 +140,8 @@ def mock_api(
         if state.plz_drop_warnings:
             data["warnings"] = []
             data["warningsOverview"] = []
+        if state.plz_current_time_ms is not None:
+            data["currentWeather"]["time"] = state.plz_current_time_ms
         return web.json_response(data)
 
     async def handle_station_overview(request: web.Request) -> web.Response:
@@ -419,6 +422,7 @@ def test_weather_and_global_flags(
     _, state = mock_api
 
     # Global flags before and after subcommand, PLZ skips Swisstopo.
+    # Default fixture has currentWeather.time = 17:10 UTC and hourly 12:00..17:00 UTC -> 1 upcoming hour.
     code, out, err = _run(["--json", "weather", "8001", "--hourly", "3", "--days", "2"])
     assert code == 0 and err == ""
     data = json.loads(out)
@@ -427,11 +431,37 @@ def test_weather_and_global_flags(
     assert data["command"] == "weather"
     assert data["source"] == "MeteoSwiss"
     assert data["data"]["location"] is None
-    assert len(data["data"]["hourly_forecasts"]) == 3
+    assert data["data"]["postal_code"] == "8001"
+    assert len(data["data"]["hourly_forecasts"]) == 1
+    assert (
+        data["data"]["hourly_forecasts"][0]["datetime"] == "2026-12-28T17:00:00+00:00"
+    )
     assert len(data["data"]["forecast"]) == 2
     assert state.requests[-1][0] == "/v1/plzDetail"
     assert state.requests[-1][1]["plz"] == "800100"
     assert "time_local" in data["data"]["current_weather"]
+
+    # Earlier currentWeather.time (13:10 UTC) drops 12:00 UTC and slices next 3 upcoming hours.
+    state.plz_current_time_ms = 1798463400000
+    code, out, err = _run(["--json", "weather", "8001", "--hourly", "3", "--days", "2"])
+    assert code == 0 and err == ""
+    data = json.loads(out)
+    assert [h["datetime"] for h in data["data"]["hourly_forecasts"]] == [
+        "2026-12-28T13:00:00+00:00",
+        "2026-12-28T14:00:00+00:00",
+        "2026-12-28T15:00:00+00:00",
+    ]
+
+    # When currentWeather.time is past all graph entries, falls back to full list rather than empty.
+    state.plz_current_time_ms = 1798500000000
+    code, out, err = _run(["--json", "weather", "8001", "--hourly", "3"])
+    assert code == 0 and err == ""
+    data = json.loads(out)
+    assert len(data["data"]["hourly_forecasts"]) == 3
+    assert (
+        data["data"]["hourly_forecasts"][0]["datetime"] == "2026-12-28T12:00:00+00:00"
+    )
+    state.plz_current_time_ms = None
 
     # Flags after subcommand + language + UTC timezone.
     code, out, err = _run(
@@ -451,13 +481,22 @@ def test_weather_and_global_flags(
     assert code == 0 and err == ""
     assert "# Weather — Zürich (8001)" in out
     assert "## Warnings" in out
+    assert "https://www.slf.ch/qr/wr" in out
+    assert "slfwhiterisk://" not in out
     assert "## Hourly Forecast" in out
     assert "## Daily Forecast" in out
     assert "*Source: MeteoSwiss*" in out
 
+    # Direct PLZ lookup uses "PLZ 8001" fallback title instead of "Switzerland".
+    code, out, err = _run(["weather", "8001", "--format", "markdown"])
+    assert code == 0 and err == ""
+    assert "# Weather — PLZ 8001" in out
+
     code, out, err = _run(["weather", "8001", "--format", "rich"])
     assert code == 0 and err == ""
     assert "MeteoSwiss Weather" in out
+    assert "PLZ 8001" in out
+    assert "Clear Night" in out
     assert "Hourly Forecast" in out
     assert "Daily Forecast" in out
     assert "Level 3 — Rain" in out
@@ -517,6 +556,7 @@ def test_warnings_station_stations(
     code, out, err = _run(["warnings", "8001", "--json"])
     assert code == 0 and err == ""
     warn_data = json.loads(out)["data"]
+    assert warn_data["postal_code"] == "8001"
     assert warn_data["count"] == 2
     assert warn_data["warnings"][0]["warn_type_name"] == "rain"
     assert warn_data["warnings"][1]["warn_type_name"] == "avalanche"
@@ -525,6 +565,8 @@ def test_warnings_station_stations(
     assert code == 0 and err == ""
     assert "Heavy rain expected" in out
     assert "Avalanche bulletin" in out
+    assert "https://www.slf.ch/qr/wr" in out
+    assert "slfwhiterisk://" not in out
 
     code, out, err = _run(
         ["warnings", "--lat", "47.3769", "--lon", "8.5417", "--format", "rich"]
@@ -535,9 +577,10 @@ def test_warnings_station_stations(
     state.plz_drop_warnings = True
     code, out, err = _run(["warnings", "8001", "--format", "rich"])
     assert code == 0 and err == ""
-    assert "No active warnings" in out
+    assert "No active warnings for PLZ 8001" in out
     code, out, err = _run(["warnings", "8001", "--format", "markdown"])
     assert code == 0 and err == ""
+    assert "# Warnings — PLZ 8001" in out
     assert "No active warnings." in out
     state.plz_drop_warnings = False
 
@@ -617,6 +660,10 @@ def test_warnings_station_stations(
     assert code == 0 and err == ""
     assert "No stations matched." in out
 
+    code, out, err = _run(["stations", "--canton", "XX", "--format", "rich"])
+    assert code == 0 and err == ""
+    assert "No stations matched." in out
+
 
 def test_pollen_location_and_webcams(
     mock_api: tuple[str, MockApiState],
@@ -635,7 +682,8 @@ def test_pollen_location_and_webcams(
         ["pollen", "--lat", "46.95", "--lon", "7.45", "--format", "rich"]
     )
     assert code == 0 and err == ""
-    assert "Bern (PBE)" in out
+    assert "Pollen: Bern (PBE)" in out
+    assert "Measured " in out
     assert "No/m³" in out
 
     code, out, err = _run(["pollen", "PBE", "--format", "markdown"])
@@ -671,7 +719,9 @@ def test_pollen_location_and_webcams(
     # location
     code, out, err = _run(["location", "Zürich", "--limit", "1", "--json"])
     assert code == 0 and err == ""
-    ldata = json.loads(out)["data"]
+    loc_env = json.loads(out)
+    assert loc_env["source"] == "swisstopo (geo.admin.ch)"
+    ldata = loc_env["data"]
     assert ldata["count"] == 1
     assert ldata["locations"][0]["postal_code"] == "8001"
 
@@ -680,15 +730,21 @@ def test_pollen_location_and_webcams(
     )
     assert code == 0 and err == ""
     assert "Zürich" in out
+    assert "swisstopo (geo.admin.ch)" in out
 
     code, out, err = _run(["location", "Zürich", "--format", "markdown"])
     assert code == 0 and err == ""
     assert "# Locations (2)" in out
+    assert "*Source: swisstopo (geo.admin.ch)*" in out
 
     state.empty_locations = True
     code, out, err = _run(["location", "Atlantis", "--format", "markdown"])
     assert code == 0 and err == ""
     assert "No locations found." in out
+    code, out, err = _run(["location", "Atlantis", "--format", "rich"])
+    assert code == 0 and err == ""
+    assert "No locations found." in out
+    assert "swisstopo (geo.admin.ch)" in out
     state.empty_locations = False
 
     # webcams
@@ -698,6 +754,7 @@ def test_pollen_location_and_webcams(
     assert wdata["count"] == 1
     assert wdata["webcams"][0]["station_id"] == "BIV"
     assert "preview_base64" not in wdata["webcams"][0]
+    assert "distance_km" not in wdata["webcams"][0]
     assert wdata["webcams"][0]["preview_size_bytes"] > 0
 
     save_target = tmp_path / "cams" / "bivio.jpg"
@@ -723,7 +780,19 @@ def test_pollen_location_and_webcams(
     )
     assert code == 0 and err == ""
     assert "Saved preview to:" in out
+    assert "Distance" in out
     assert "BIV" in out
+
+    code, out, err = _run(
+        ["webcams", "--lat", "46.46", "--lon", "9.67", "--format", "rich"]
+    )
+    assert code == 0 and err == ""
+    assert "Dist." in out
+    assert "BIV" in out
+
+    code, out, err = _run(["webcams", "--lat", "46.46", "--lon", "9.67", "--json"])
+    assert code == 0 and err == ""
+    assert "distance_km" in json.loads(out)["data"]["webcams"][0]
 
     code, _, err = _run(["webcams", "--station", "NOPE", "--json"])
     assert code == 3
@@ -734,6 +803,9 @@ def test_pollen_location_and_webcams(
     code, _, err = _run(["webcams", "--save", str(save_target), "--json"])
     assert code == 3
     code, out, err = _run(["webcams", "--format", "markdown"])
+    assert code == 0 and err == ""
+    assert "No webcam previews found." in out
+    code, out, err = _run(["webcams", "--format", "rich"])
     assert code == 0 and err == ""
     assert "No webcam previews found." in out
 
@@ -885,7 +957,11 @@ def test_render_helpers_edge_cases() -> None:
                 "outlook": True,
                 "valid_from": "not-iso",
                 "valid_to": None,
-                "links": [],
+                "links": [
+                    "not-a-mapping",
+                    {"text": "Plain reference", "url": ""},
+                    {"text": "App link", "url": "custom://app"},
+                ],
             }
         ],
         "forecast": [],
@@ -898,7 +974,16 @@ def test_render_helpers_edge_cases() -> None:
                 "wind_speed": 10.0,
                 "wind_cardinal_direction": "W",
                 "condition": "windy",
-            }
+            },
+            {
+                "datetime": "2026-12-28T11:00:00",
+                "temperature": 5.5,
+                "precipitation": None,
+                "precipitation_probability": None,
+                "wind_speed": 8.0,
+                "wind_cardinal_direction": "VAR",
+                "condition": "windy",
+            },
         ],
         "sunrise": [],
         "sunset": [],
@@ -907,15 +992,20 @@ def test_render_helpers_edge_cases() -> None:
     render_weather(minimal_weather, tz=TZ_ZH, stream=buf)
     assert "800100" in buf.getvalue()
     assert "(outlook)" in buf.getvalue()
+    assert "Plain reference" in buf.getvalue()
+    assert "VAR" in buf.getvalue()
 
     md_minimal = render_markdown("weather", minimal_weather, tz=TZ_ZH)
     assert "800100" in md_minimal
     assert "True" in md_minimal
     assert "not-iso" in md_minimal
+    assert "[App link](custom://app)" in md_minimal
 
+    warn_buf = io.StringIO()
     render_warnings(
-        serialize_warnings(w, location=None, tz=TZ_ZH), tz=TZ_ZH, stream=io.StringIO()
+        serialize_warnings(w, location=None, tz=TZ_ZH), tz=TZ_ZH, stream=warn_buf
     )
+    assert "Switzerland" in warn_buf.getvalue()
     info = StationInformation.from_dict(
         json.loads(_load_text("station_overview.json"))["KLO"]
     )

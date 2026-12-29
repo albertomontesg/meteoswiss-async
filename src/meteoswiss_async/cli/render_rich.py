@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from ..model import Condition
 from .art import bar_gauge, get_weather_art, temp_sparkline, wind_arrow
+from .render_agent import _preferred_link_url
 
 __all__ = [
     "MissingCliDependencyError",
@@ -41,10 +42,9 @@ def is_rich_available() -> bool:
     return importlib.util.find_spec("rich") is not None
 
 
-def _import_rich() -> tuple[Any, Any, Any, Any, Any]:
+def _import_rich() -> tuple[Any, Any, Any, Any]:
     """Lazily import Rich components, raising MissingCliDependencyError if absent."""
     try:
-        from rich.columns import Columns
         from rich.console import Console
         from rich.panel import Panel
         from rich.table import Table
@@ -54,7 +54,7 @@ def _import_rich() -> tuple[Any, Any, Any, Any, Any]:
             "Rich output requires optional CLI dependencies. "
             "Install with: pip install 'meteoswiss-async[cli]'"
         ) from err
-    return Console, Panel, Table, Columns, Text
+    return Console, Panel, Table, Text
 
 
 def _make_console(console_cls: Any, stream: TextIO | None) -> Any:
@@ -85,17 +85,44 @@ def _fmt_num(value: Any, unit: str = "", digits: int = 1) -> str:
     return f"{value}{unit}"
 
 
-def _location_title(location: Mapping[str, Any] | None) -> str:
+_CONDITION_LABELS: dict[Condition, str] = {
+    Condition.UNKNOWN: "Unknown",
+    Condition.CLEAR_NIGHT: "Clear Night",
+    Condition.CLOUDY: "Cloudy",
+    Condition.FOG: "Fog",
+    Condition.HAIL: "Hail",
+    Condition.LIGHTNING: "Lightning",
+    Condition.LIGHTNING_RAINY: "Thunderstorm",
+    Condition.PARTLY_CLOUDY: "Partly Cloudy",
+    Condition.POURING: "Heavy Rain",
+    Condition.RAINY: "Rainy",
+    Condition.SNOWY: "Snowy",
+    Condition.SNOWY_RAINY: "Sleet / Rain & Snow",
+    Condition.SUNNY: "Sunny",
+    Condition.WINDY: "Windy",
+    Condition.WINDY_VARIANT: "Windy & Cloudy",
+    Condition.EXCEPTIONAL: "Exceptional",
+}
+
+
+def _condition_label(value: Any) -> str:
+    cond = _parse_condition(value)
+    return _CONDITION_LABELS.get(cond, cond.value)
+
+
+def _location_title(
+    location: Mapping[str, Any] | None, *, postal_code: str | None = None
+) -> str:
     if not location:
-        return "Switzerland"
+        return f"PLZ {postal_code[:4]}" if postal_code else "Switzerland"
     name = str(location.get("name") or "").strip()
-    postal_code = str(location.get("postal_code") or "").strip()
+    plz_code = str(location.get("postal_code") or "").strip()
     canton = location.get("canton")
     parts: list[str] = []
     if name:
         parts.append(name)
-    if postal_code:
-        parts.append(f"({postal_code})")
+    if plz_code:
+        parts.append(f"({plz_code})")
     if canton:
         parts.append(f"[{canton}]")
     return " ".join(parts) if parts else str(location.get("plz") or "Switzerland")
@@ -135,13 +162,18 @@ def _render_warning_panels(
         else:
             links = warning.get("links") or []
             if links:
-                titles = ", ".join(
-                    str(link.get("text") or link.get("url"))
-                    for link in links
-                    if isinstance(link, Mapping)
-                )
-                if titles:
-                    body_lines.append(f"References: {titles}")
+                formatted_links: list[str] = []
+                for link in links:
+                    if not isinstance(link, Mapping):
+                        continue
+                    label = str(link.get("text") or link.get("url") or "").strip()
+                    href = _preferred_link_url(link)
+                    if label and href:
+                        formatted_links.append(f"[link={href}][underline]{label}[/][/]")
+                    elif label:
+                        formatted_links.append(label)
+                if formatted_links:
+                    body_lines.append(f"References: {', '.join(formatted_links)}")
         console.print(
             panel_cls(
                 "\n".join(body_lines),
@@ -160,10 +192,12 @@ def render_weather(
     stream: TextIO | None = None,
 ) -> None:
     """Render weather overview, warnings, hourly sparkline table, and daily forecast."""
-    console_cls, panel_cls, table_cls, columns_cls, text_cls = _import_rich()
+    console_cls, panel_cls, table_cls, text_cls = _import_rich()
     console = _make_console(console_cls, stream)
 
-    loc_title = _location_title(payload.get("location"))
+    loc_title = _location_title(
+        payload.get("location"), postal_code=payload.get("postal_code")
+    )
     cw = payload.get("current_weather") or {}
     condition = _parse_condition(cw.get("condition"))
     art_lines = "\n".join(get_weather_art(condition))
@@ -173,7 +207,7 @@ def render_weather(
 
     stat_lines = [
         f"[bold]{loc_title}[/]",
-        f"[bold cyan]{_fmt_num(cw.get('temperature'), ' °C')}[/]  [white]{condition.value}[/]",
+        f"[bold cyan]{_fmt_num(cw.get('temperature'), ' °C')}[/]  [white]{_condition_label(condition)}[/]",
     ]
     if forecast:
         today = forecast[0]
@@ -243,15 +277,17 @@ def render_weather(
             wd = hour.get("wind_cardinal_direction")
             arrow = wind_arrow(str(wd) if wd is not None else None)
             wind_parts = [_fmt_num(hour.get("wind_speed"), " km/h", digits=0)]
-            if arrow or wd:
-                wind_parts.append(f"{arrow}{wd or ''}")
+            if arrow and wd:
+                wind_parts.append(f"{arrow} {wd}")
+            elif wd:
+                wind_parts.append(str(wd))
             hourly_table.add_row(
                 t_str,
                 _fmt_num(hour.get("temperature"), " °C"),
                 p_cell,
                 _fmt_num(hour.get("precipitation_probability"), "%", digits=0),
                 " ".join(wind_parts),
-                str(hour.get("condition") or "unknown"),
+                _condition_label(hour.get("condition")),
             )
         console.print(hourly_table)
 
@@ -269,9 +305,9 @@ def render_weather(
                 f"[blue]{_fmt_num(day.get('temperature_min'), ' °C')}[/]",
                 f"[red]{_fmt_num(day.get('temperature_max'), ' °C')}[/]",
                 _fmt_num(day.get("precipitation"), " mm"),
-                str(day.get("condition") or "unknown"),
+                _condition_label(day.get("condition")),
             )
-        console.print(columns_cls([daily_table]))
+        console.print(daily_table)
 
     console.print("[dim]Source: MeteoSwiss[/]")
 
@@ -283,10 +319,12 @@ def render_warnings(
     stream: TextIO | None = None,
 ) -> None:
     """Render active weather and natural-hazard warnings."""
-    console_cls, panel_cls, _table_cls, _columns_cls, _text_cls = _import_rich()
+    console_cls, panel_cls, _table_cls, _text_cls = _import_rich()
     console = _make_console(console_cls, stream)
 
-    loc_title = _location_title(payload.get("location"))
+    loc_title = _location_title(
+        payload.get("location"), postal_code=payload.get("postal_code")
+    )
     warnings = list(payload.get("warnings") or [])
     if not warnings:
         console.print(
@@ -309,7 +347,7 @@ def render_station(
     stream: TextIO | None = None,
 ) -> None:
     """Render live observations for a single measurement station."""
-    console_cls, panel_cls, table_cls, _columns_cls, _text_cls = _import_rich()
+    console_cls, panel_cls, table_cls, _text_cls = _import_rich()
     console = _make_console(console_cls, stream)
 
     station = payload.get("station")
@@ -364,10 +402,21 @@ def render_stations(
     stream: TextIO | None = None,
 ) -> None:
     """Render a table of automatic measurement stations."""
-    console_cls, _panel_cls, table_cls, _columns_cls, _text_cls = _import_rich()
+    console_cls, panel_cls, table_cls, _text_cls = _import_rich()
     console = _make_console(console_cls, stream)
 
     stations = list(payload.get("stations") or [])
+    if not stations:
+        console.print(
+            panel_cls(
+                "No stations matched.",
+                title="MeteoSwiss Stations",
+                border_style="yellow",
+            )
+        )
+        console.print("[dim]Source: MeteoSwiss[/]")
+        return
+
     has_dist = any("distance_km" in s for s in stations if isinstance(s, Mapping))
 
     table = table_cls(
@@ -405,7 +454,7 @@ def render_pollen(
     stream: TextIO | None = None,
 ) -> None:
     """Render pollen concentrations with bar gauges or pollen station list."""
-    console_cls, panel_cls, table_cls, _columns_cls, _text_cls = _import_rich()
+    console_cls, panel_cls, table_cls, _text_cls = _import_rich()
     console = _make_console(console_cls, stream)
 
     if "stations" in payload and "measurements" not in payload:
@@ -458,7 +507,8 @@ def render_pollen(
     scale_max = max(max(numeric_vals, default=0.0), 10.0)
 
     table = table_cls(
-        title=f"Pollen: {title} ({ts} {tz.key})",
+        title=f"Pollen: {title}",
+        caption=f"Measured {ts} ({tz.key})",
         header_style="bold green",
     )
     table.add_column("Allergen", style="bold")
@@ -486,10 +536,21 @@ def render_locations(
     stream: TextIO | None = None,
 ) -> None:
     """Render Swisstopo location lookup matches."""
-    console_cls, _panel_cls, table_cls, _columns_cls, _text_cls = _import_rich()
+    console_cls, panel_cls, table_cls, _text_cls = _import_rich()
     console = _make_console(console_cls, stream)
 
     locations = list(payload.get("locations") or [])
+    if not locations:
+        console.print(
+            panel_cls(
+                "No locations found.",
+                title="Locations",
+                border_style="yellow",
+            )
+        )
+        console.print("[dim]Source: swisstopo (geo.admin.ch)[/]")
+        return
+
     table = table_cls(
         title=f"Locations ({payload.get('count', len(locations))})",
         header_style="bold cyan",
@@ -509,6 +570,7 @@ def render_locations(
             _fmt_num(loc.get("longitude"), "", digits=5),
         )
     console.print(table)
+    console.print("[dim]Source: swisstopo (geo.admin.ch)[/]")
 
 
 def render_webcams(
@@ -517,7 +579,7 @@ def render_webcams(
     stream: TextIO | None = None,
 ) -> None:
     """Render webcam preview metadata table."""
-    console_cls, _panel_cls, table_cls, _columns_cls, _text_cls = _import_rich()
+    console_cls, panel_cls, table_cls, _text_cls = _import_rich()
     console = _make_console(console_cls, stream)
 
     saved_path = payload.get("saved_path")
@@ -525,6 +587,19 @@ def render_webcams(
         console.print(f"[green]Saved preview to:[/] {saved_path}")
 
     webcams = list(payload.get("webcams") or [])
+    if not webcams:
+        console.print(
+            panel_cls(
+                "No webcam previews found.",
+                title="MeteoSwiss Webcams",
+                border_style="yellow",
+            )
+        )
+        console.print("[dim]Source: MeteoSwiss[/]")
+        return
+
+    has_dist = any("distance_km" in c for c in webcams if isinstance(c, Mapping))
+
     table = table_cls(
         title=f"MeteoSwiss Webcams ({payload.get('count', len(webcams))})",
         header_style="bold cyan",
@@ -534,14 +609,19 @@ def render_webcams(
     table.add_column("Lat", justify="right")
     table.add_column("Lon", justify="right")
     table.add_column("Size", justify="right")
+    if has_dist:
+        table.add_column("Dist.", justify="right")
 
     for cam in webcams:
-        table.add_row(
+        row = [
             str(cam.get("station_id") or ""),
             str(cam.get("station_name") or ""),
             _fmt_num(cam.get("lat"), "", digits=4),
             _fmt_num(cam.get("lon"), "", digits=4),
             _fmt_num(cam.get("preview_size_bytes"), " B", digits=0),
-        )
+        ]
+        if has_dist:
+            row.append(_fmt_num(cam.get("distance_km"), " km", digits=2))
+        table.add_row(*row)
     console.print(table)
     console.print("[dim]Source: MeteoSwiss[/]")
