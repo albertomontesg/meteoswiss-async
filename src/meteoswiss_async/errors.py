@@ -8,6 +8,7 @@ __all__ = [
     "MeteoSwissError",
     "MeteoSwissInvalidResponseError",
     "MeteoSwissNotFoundError",
+    "MeteoSwissRateLimitError",
     "MeteoSwissTimeoutError",
 ]
 
@@ -34,6 +35,20 @@ class MeteoSwissApiError(MeteoSwissError):
 
 class MeteoSwissNotFoundError(MeteoSwissApiError):
     """Raised when the requested MeteoSwiss resource is not found."""
+
+
+class MeteoSwissRateLimitError(MeteoSwissApiError):
+    """Raised when the MeteoSwiss API returns HTTP 429 Too Many Requests."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = 429,
+        retry_after: float | None = None,
+    ) -> None:
+        super().__init__(message, status=status)
+        self.retry_after = retry_after
 
 
 class MeteoSwissInvalidResponseError(MeteoSwissError):

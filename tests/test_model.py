@@ -14,9 +14,12 @@ from meteoswiss_async import (
     CardinalDirection,
     Condition,
     CurrentWeather,
+    FullOverview,
     Graph,
+    HourlyForecast,
     Icon,
     Language,
+    Location,
     PollenData,
     PollenMeasurement,
     PollenStation,
@@ -25,12 +28,20 @@ from meteoswiss_async import (
     StationInformation,
     StationMeasurement,
     StationType,
+    ThreeHourForecast,
     WarningDetail,
     WarnType,
     Weather,
     WebcamPreviews,
 )
 from meteoswiss_async.const import MISSING_VALUE_SENTINEL
+from meteoswiss_async.model import (
+    _IntEnumStrategy,
+    _parse_optional_float,
+    _parse_optional_int,
+    _parse_timestamp_ms,
+    _parse_timestamp_ms_list,
+)
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -42,8 +53,8 @@ def _load_json(name: str) -> dict[str, Any]:
 
 
 def test_package_version_and_all() -> None:
-    """Package exposes version 0.2.0 and a sorted __all__ with valid attributes."""
-    assert meteoswiss_async.__version__ == "0.2.0"
+    """Package exposes version 1.0.0 and a sorted __all__ with valid attributes."""
+    assert meteoswiss_async.__version__ == "1.0.0"
     assert meteoswiss_async.__all__ == sorted(meteoswiss_async.__all__)
     for symbol in meteoswiss_async.__all__:
         assert hasattr(meteoswiss_async, symbol)
@@ -236,7 +247,7 @@ def test_graph_derived_forecasts_from_fixture() -> None:
 
     hourly = graph.hourly_forecasts
     assert len(hourly) == 6
-    assert [h.precipitation for h in hourly] == [0.6, 1.2, 0.5, 1.0, 0.0, 0.2]
+    assert [h.precipitation for h in hourly] == [0.1, 0.2, 0.5, 1.0, 0.0, 0.2]
     assert hourly[0].temperature == 6.0
     assert hourly[0].condition is Condition.CLOUDY
     assert hourly[0].wind_cardinal_direction is CardinalDirection.WSW
@@ -388,3 +399,107 @@ def test_webcam_preview_image_bytes() -> None:
     raw = previews.stations[0].preview_image_bytes
     assert raw.startswith(b"\xff\xd8\xff")
     assert raw.endswith(b"\xff\xd9")
+
+
+def test_model_round_trips() -> None:
+    """All core models round-trip cleanly through to_dict() and from_dict()."""
+    weather = Weather.from_dict(_load_json("plz_detail.json"))
+    assert Weather.from_dict(weather.to_dict()) == weather
+    assert Graph.from_dict(weather.graph.to_dict()) == weather.graph
+
+    hourly = weather.graph.hourly_forecasts[0]
+    assert HourlyForecast.from_dict(hourly.to_dict()) == hourly
+
+    three_hour = weather.graph.three_hour_forecasts[0]
+    assert ThreeHourForecast.from_dict(three_hour.to_dict()) == three_hour
+
+    info = StationInformation.from_dict(_load_json("current_weather.json"))
+    assert StationInformation.from_dict(info.to_dict()) == info
+
+    overview = FullOverview.from_dict(_load_json("vorortdetail.json"))
+    assert FullOverview.from_dict(overview.to_dict()) == overview
+
+    location = Location(
+        postal_code="8001",
+        plz="800100",
+        name="Zürich",
+        canton="ZH",
+        latitude=47.3769,
+        longitude=8.5417,
+    )
+    assert Location.from_dict(location.to_dict()) == location
+
+    pollen = PollenData(
+        station_code="PBE",
+        measurements=[
+            PollenMeasurement(
+                station_code="PBE",
+                timestamp=datetime.datetime(2026, 12, 28, 17, 0, tzinfo=datetime.UTC),
+                hazel=3.0,
+            )
+        ],
+    )
+    assert PollenData.from_dict(pollen.to_dict()) == pollen
+
+
+def test_parse_timestamp_ms_variants_and_rejection() -> None:
+    """_parse_timestamp_ms handles int, float, ISO/numeric str, datetimes, and bool."""
+    expected = datetime.datetime(2026, 12, 28, 17, 0, tzinfo=datetime.UTC)
+    ms = int(expected.timestamp() * 1000)
+
+    assert _parse_timestamp_ms(ms) == expected
+    assert _parse_timestamp_ms(float(ms)) == expected
+    assert _parse_timestamp_ms(str(ms)) == expected
+    assert _parse_timestamp_ms("2026-12-28T17:00:00Z") == expected
+    assert _parse_timestamp_ms("2026-12-28T18:00:00+01:00") == expected
+    assert _parse_timestamp_ms("2026-12-28T17:00:00") == expected
+    assert _parse_timestamp_ms(datetime.datetime(2026, 12, 28, 17, 0)) == expected
+    assert (
+        _parse_timestamp_ms(
+            datetime.datetime(
+                2026,
+                12,
+                28,
+                18,
+                0,
+                tzinfo=datetime.timezone(datetime.timedelta(hours=1)),
+            )
+        )
+        == expected
+    )
+    assert _parse_timestamp_ms_list(
+        [ms, float(ms), "2026-12-28T17:00:00Z", expected]
+    ) == [expected, expected, expected, expected]
+
+    with pytest.raises(ValueError, match="Boolean value"):
+        _parse_timestamp_ms(True)
+    with pytest.raises(ValueError):
+        _parse_timestamp_ms("not-a-timestamp")
+
+
+def test_optional_numeric_parsers_with_string_sentinels() -> None:
+    """Optional observation parsers normalize None and string '32767' sentinels."""
+    assert _parse_optional_float(None) is None
+    assert _parse_optional_float(MISSING_VALUE_SENTINEL) is None
+    assert _parse_optional_float(str(MISSING_VALUE_SENTINEL)) is None
+    assert _parse_optional_float("12.5") == 12.5
+    assert _parse_optional_int(None) is None
+    assert _parse_optional_int(MISSING_VALUE_SENTINEL) is None
+    assert _parse_optional_int(str(MISSING_VALUE_SENTINEL)) is None
+    assert _parse_optional_int("42") == 42
+
+
+def test_int_enum_strategy() -> None:
+    """_IntEnumStrategy serializes to int and deserializes ints and numeric strings."""
+    icon_strategy = _IntEnumStrategy(Icon)
+    assert icon_strategy.serialize(Icon.CLEAR) == 101
+    assert icon_strategy.deserialize("101") is Icon.CLEAR
+    assert icon_strategy.deserialize(101) is Icon.CLEAR
+    assert icon_strategy.deserialize("999") is Icon.UNKNOWN
+    with pytest.raises(ValueError):
+        icon_strategy.deserialize("not-an-int")
+
+    warn_strategy = _IntEnumStrategy(WarnType)
+    assert warn_strategy.serialize(WarnType.AVALANCHE) == 8
+    assert warn_strategy.deserialize("8") is WarnType.AVALANCHE
+    assert warn_strategy.deserialize(999) is WarnType.UNKNOWN

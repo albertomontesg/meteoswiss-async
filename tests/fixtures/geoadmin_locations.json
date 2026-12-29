@@ -1,0 +1,44 @@
+{
+  "results": [
+    {
+      "attrs": {
+        "detail": "zurich zh",
+        "featureId": "261",
+        "geom_quadindex": "030003",
+        "geom_st_box2d": "BOX(676223.77085654 241584.28156852268,689664.9377430214 254306.35099615567)",
+        "label": "<b>Zurich (ZH)</b>",
+        "lat": 47.37721252441406,
+        "lon": 8.527311325073242,
+        "num": 1,
+        "objectclass": "",
+        "origin": "gg25",
+        "rank": 2,
+        "x": 247945.34375,
+        "y": 682216.0,
+        "zoomlevel": 4294967295
+      },
+      "id": 154,
+      "weight": 100
+    },
+    {
+      "attrs": {
+        "detail": "8152",
+        "featureId": "4527",
+        "geom_quadindex": "03000",
+        "geom_st_box2d": "BOX(683866.6105859366 253249.8079544743,685671.8235874536 255189.39963702843)",
+        "label": "<b>8152 - Glattbrugg</b>",
+        "lat": 47.43323516845703,
+        "lon": 8.561600685119629,
+        "num": 1,
+        "objectclass": "",
+        "origin": "zipcode",
+        "rank": 1,
+        "x": 254210.1875,
+        "y": 684716.0625,
+        "zoomlevel": 4294967295
+      },
+      "id": 4527,
+      "weight": 100
+    }
+  ]
+}

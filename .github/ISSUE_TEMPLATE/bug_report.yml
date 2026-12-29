@@ -1,0 +1,66 @@
+name: Bug report
+description: Report a bug or unexpected behavior in meteoswiss-async
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please search existing issues first to avoid duplicates.
+        Do not post security vulnerabilities here—see [SECURITY.md](https://github.com/albertomontesg/meteoswiss-async/blob/main/SECURITY.md).
+
+  - type: input
+    id: package-version
+    attributes:
+      label: meteoswiss-async version
+      description: Installed version (e.g. from `meteoswiss --version` or `pip show meteoswiss-async`).
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      description: Python version running the library or CLI (e.g. from `python --version`).
+      placeholder: "3.12"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: context
+    attributes:
+      label: Usage context
+      description: Where did you encounter this issue?
+      options:
+        - Library (Python API)
+        - Home Assistant
+        - CLI (`meteoswiss`)
+        - Agent Skill (`SKILL.md`)
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Minimal code snippet, CLI command, or steps (include postal/station code and `--lang` if relevant).
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / traceback / CLI output
+      description: Paste any relevant traceback, HTTP status code, or `--json` error output.
+      render: shell
+    validations:
+      required: false

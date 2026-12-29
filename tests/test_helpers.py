@@ -12,6 +12,7 @@ from meteoswiss_async import (
     find_nearest_station,
     haversine_distance_km,
     normalize_postal_code,
+    normalize_station_code,
 )
 
 
@@ -77,6 +78,40 @@ def test_normalize_postal_code_invalid(raw: str) -> None:
     """Malformed postal codes raise ValueError."""
     with pytest.raises(ValueError, match="Invalid Swiss postal code"):
         normalize_postal_code(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("klo", "KLO"),
+        (" pbe ", "PBE"),
+        ("A", "A"),
+        ("vsanz", "VSANZ"),
+        ("abc123def456gh78", "ABC123DEF456GH78"),
+    ],
+)
+def test_normalize_station_code_valid(raw: str, expected: str) -> None:
+    """Valid station codes are stripped, uppercased, and preserved."""
+    assert normalize_station_code(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "   ",
+        "ABCDEFGHIJKLMNOPQ",
+        "ZÜ",
+        "../etc",
+        "KLO!",
+        "KLO SMA",
+        "\uff2b\uff2c\uff2f",
+    ],
+)
+def test_normalize_station_code_invalid(raw: str) -> None:
+    """Malformed, overly long, non-ASCII, or punctuated station codes raise ValueError."""
+    with pytest.raises(ValueError, match="Invalid MeteoSwiss station code"):
+        normalize_station_code(raw)
 
 
 def test_haversine_distance_km() -> None:

@@ -1,0 +1,1 @@
+../../src/meteoswiss_async/data/SKILL.md

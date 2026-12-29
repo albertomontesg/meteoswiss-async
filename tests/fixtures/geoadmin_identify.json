@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "layerBodId": "ch.swisstopo-vd.ortschaftenverzeichnis_plz",
+      "layerName": "Amtliches Ortschaftenverzeichnis",
+      "featureId": "4385",
+      "id": "4385",
+      "attributes": {
+        "plz": 8001,
+        "zusziff": "00",
+        "langtext": "Zürich",
+        "status": "REAL",
+        "modified": "27.04.2026",
+        "bgdi_created": "01.12.2026",
+        "label": 8001
+      }
+    }
+  ]
+}

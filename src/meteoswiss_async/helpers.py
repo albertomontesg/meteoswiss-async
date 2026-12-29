@@ -12,6 +12,7 @@ __all__ = [
     "find_nearest_station",
     "haversine_distance_km",
     "normalize_postal_code",
+    "normalize_station_code",
 ]
 
 _EARTH_RADIUS_KM: float = 6371.0
@@ -26,6 +27,19 @@ def normalize_postal_code(postal_code: str) -> str:
         return stripped
     raise ValueError(
         f"Invalid Swiss postal code {postal_code!r}: expected 4 or 6 ASCII digits"
+    )
+
+
+def normalize_station_code(station_code: str) -> str:
+    """Normalize and validate a MeteoSwiss station code."""
+    normalized = station_code.strip().upper()
+    if 1 <= len(normalized) <= 16 and all(
+        ch.isascii() and ch.isalnum() for ch in normalized
+    ):
+        return normalized
+    raise ValueError(
+        f"Invalid MeteoSwiss station code {station_code!r}: "
+        "expected 1 to 16 ASCII alphanumeric characters"
     )
 
 

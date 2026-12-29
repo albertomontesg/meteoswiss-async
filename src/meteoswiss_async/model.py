@@ -6,10 +6,12 @@ import base64
 import datetime
 import enum
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TypeVar
 
 from mashumaro import DataClassDictMixin, field_options
 from mashumaro.config import BaseConfig
+from mashumaro.types import SerializationStrategy
 
 from .const import MISSING_VALUE_SENTINEL, Language
 
@@ -24,6 +26,7 @@ __all__ = [
     "GraphLite",
     "HourlyForecast",
     "Icon",
+    "Location",
     "MeteoSwissModel",
     "PollenData",
     "PollenMeasurement",
@@ -44,39 +47,53 @@ __all__ = [
 ]
 
 _T = TypeVar("_T")
+_DateTime = datetime.datetime
 
 
-def _parse_timestamp_ms(value: int | float) -> datetime.datetime:
-    """Convert a Unix millisecond timestamp to a UTC-aware datetime."""
+def _parse_timestamp_ms(
+    value: int | float | str | datetime.datetime,
+) -> datetime.datetime:
+    """Convert a Unix ms timestamp, ISO string, or datetime to UTC datetime."""
+    if isinstance(value, bool):
+        raise ValueError(f"Boolean value is not a valid timestamp: {value!r}")
+    if isinstance(value, datetime.datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=datetime.UTC)
+        return value.astimezone(datetime.UTC)
+    if isinstance(value, str):
+        try:
+            parsed = datetime.datetime.fromisoformat(value)
+        except ValueError:
+            return datetime.datetime.fromtimestamp(
+                float(value) / 1000.0, tz=datetime.UTC
+            )
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=datetime.UTC)
+        return parsed.astimezone(datetime.UTC)
     return datetime.datetime.fromtimestamp(value / 1000.0, tz=datetime.UTC)
 
 
-def _parse_optional_timestamp_ms(
-    value: int | float | None,
-) -> datetime.datetime | None:
-    """Convert an optional Unix millisecond timestamp to a UTC-aware datetime."""
-    if value is None:
-        return None
-    return _parse_timestamp_ms(value)
-
-
-def _parse_timestamp_ms_list(values: list[int | float]) -> list[datetime.datetime]:
-    """Convert Unix millisecond timestamps to UTC-aware datetimes."""
+def _parse_timestamp_ms_list(
+    values: list[int | float | str | datetime.datetime],
+) -> list[datetime.datetime]:
+    """Convert Unix ms timestamps, ISO strings, or datetimes to UTC datetimes."""
     return [_parse_timestamp_ms(value) for value in values]
 
 
-def _parse_optional_float(value: float | int | None) -> float | None:
+def _parse_optional_float(value: float | int | str | None) -> float | None:
     """Parse an optional float observation, converting sentinel 32767 to None."""
-    if value is None or value == MISSING_VALUE_SENTINEL:
+    if value is None:
         return None
-    return float(value)
+    parsed = float(value)
+    return None if parsed == MISSING_VALUE_SENTINEL else parsed
 
 
-def _parse_optional_int(value: int | float | None) -> int | None:
+def _parse_optional_int(value: int | float | str | None) -> int | None:
     """Parse an optional int observation, converting sentinel 32767 to None."""
-    if value is None or value == MISSING_VALUE_SENTINEL:
+    if value is None:
         return None
-    return int(value)
+    parsed = int(value)
+    return None if parsed == MISSING_VALUE_SENTINEL else parsed
 
 
 def _clean_str(value: str | None) -> str | None:
@@ -106,12 +123,19 @@ def _get_optional(values: list[_T], index: int) -> _T | None:
     return None
 
 
-@dataclass(frozen=True, kw_only=True)
-class MeteoSwissModel(DataClassDictMixin):
-    """Base class for deserializable MeteoSwiss data models."""
+class _IntEnumStrategy(SerializationStrategy):
+    """Deserialize IntEnum values from integers or XML numeric strings."""
 
-    class Config(BaseConfig):
-        allow_deserialization_not_by_alias = True
+    def __init__(self, enum_cls: type[enum.IntEnum]) -> None:
+        self._enum_cls = enum_cls
+
+    def serialize(self, value: enum.IntEnum) -> int:
+        return int(value)
+
+    def deserialize(self, value: int | str) -> enum.IntEnum:
+        if isinstance(value, str):
+            return self._enum_cls(int(value))
+        return self._enum_cls(value)
 
 
 class Icon(enum.IntEnum):
@@ -372,6 +396,32 @@ _POLLEN_CSV_COLUMNS: tuple[tuple[str, str], ...] = (
 
 
 @dataclass(frozen=True, kw_only=True)
+class MeteoSwissModel(DataClassDictMixin):
+    """Base class for deserializable MeteoSwiss data models."""
+
+    class Config(BaseConfig):
+        allow_deserialization_not_by_alias = True
+        serialization_strategy = MappingProxyType(
+            {
+                Icon: _IntEnumStrategy(Icon),
+                WarnType: _IntEnumStrategy(WarnType),
+            }
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class Location(MeteoSwissModel):
+    """Resolved Swiss location returned by geo.admin.ch lookup APIs."""
+
+    postal_code: str
+    plz: str
+    name: str
+    canton: str | None = None
+    latitude: float
+    longitude: float
+
+
+@dataclass(frozen=True, kw_only=True)
 class CurrentWeather(MeteoSwissModel):
     """Current weather snapshot for a postal code."""
 
@@ -439,9 +489,7 @@ class WarningDetail(WarningOverview):
     )
     valid_to: datetime.datetime | None = field(
         default=None,
-        metadata=field_options(
-            alias="validTo", deserialize=_parse_optional_timestamp_ms
-        ),
+        metadata=field_options(alias="validTo", deserialize=_parse_timestamp_ms),
     )
     text: str | None = None
     html_text: str | None = field(
@@ -456,10 +504,10 @@ class WarningDetail(WarningOverview):
 
 
 @dataclass(frozen=True, kw_only=True)
-class HourlyForecast:
+class HourlyForecast(MeteoSwissModel):
     """Derived hourly forecast point built from Graph series."""
 
-    datetime: datetime.datetime
+    datetime: _DateTime = field(metadata=field_options(deserialize=_parse_timestamp_ms))
     temperature: float
     temperature_min: float | None = None
     temperature_max: float | None = None
@@ -485,10 +533,10 @@ class HourlyForecast:
 
 
 @dataclass(frozen=True, kw_only=True)
-class ThreeHourForecast:
+class ThreeHourForecast(MeteoSwissModel):
     """Derived 3-hour forecast point built from Graph series."""
 
-    datetime: datetime.datetime
+    datetime: _DateTime = field(metadata=field_options(deserialize=_parse_timestamp_ms))
     icon: Icon
     wind_direction: int | None = None
     wind_speed: float | None = None
@@ -624,7 +672,7 @@ class Graph(GraphLite):
                 precipitation = _get_optional(self.precipitation_mean_1h, offset)
             else:
                 bucket = self.precipitation_mean_10m[6 * i : 6 * (i + 1)]
-                precipitation = round(sum(bucket), 4) if bucket else None
+                precipitation = round(sum(bucket) / len(bucket), 4) if bucket else None
 
             idx_3h = i // 3
             forecasts.append(
