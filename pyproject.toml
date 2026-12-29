@@ -8,12 +8,14 @@ authors = [{ name = "Alberto Montes", email = "al.montes.gomez@gmail.com" }]
 description = "Asynchronous client for MeteoSwiss API."
 readme = "README.md"
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Typing :: Typed",
 ]
 license = "MIT"
@@ -26,18 +28,23 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
+cli = [
+    "rich>=13.0",
+]
 dev = [
-    "aioresponses",
     "build",
     "mypy",
     "pre-commit",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
-    "rich",
+    "rich>=13.0",
     "ruff",
     "twine",
 ]
+
+[project.scripts]
+meteoswiss = "meteoswiss_async.cli:entrypoint"
 
 [project.urls]
 Documentation = "https://github.com/albertomontesg/meteoswiss-async/blob/main/README.md"
@@ -45,13 +52,13 @@ Source = "https://github.com/albertomontesg/meteoswiss-async"
 Tracker = "https://github.com/albertomontesg/meteoswiss-async/issues"
 
 [tool.setuptools.dynamic]
-version = { attr = "meteoswiss_async.__version__" }
+version = { attr = "meteoswiss_async.const.PACKAGE_VERSION" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-meteoswiss_async = ["py.typed"]
+meteoswiss_async = ["py.typed", "data/SKILL.md"]
 
 [tool.ruff]
 target-version = "py311"

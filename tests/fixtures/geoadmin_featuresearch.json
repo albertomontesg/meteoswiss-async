@@ -1,0 +1,36 @@
+{
+  "results": [
+    {
+      "attrs": {
+        "detail": "8001 zuerich",
+        "featureId": "4385",
+        "feature_id": "4385",
+        "geom_quadindex": "030003",
+        "geom_st_box2d": "BOX(682355.9567087652 246403.32516239892,684212.2291616126 248597.25030375365)",
+        "label": "8001",
+        "lat": 47.372947692871094,
+        "layer": "ch.swisstopo-vd.ortschaftenverzeichnis_plz",
+        "lon": 8.541608810424805,
+        "origin": "feature"
+      },
+      "id": 4385,
+      "weight": 10010
+    },
+    {
+      "attrs": {
+        "detail": "8002 zuerich",
+        "featureId": "4386",
+        "feature_id": "4386",
+        "geom_quadindex": "030003",
+        "geom_st_box2d": "BOX(681897.9411393899 245106.72699786656,683367.6068024422 247098.48865222774)",
+        "label": "8002",
+        "lat": 47.360740661621094,
+        "layer": "ch.swisstopo-vd.ortschaftenverzeichnis_plz",
+        "lon": 8.532646179199219,
+        "origin": "feature"
+      },
+      "id": 4386,
+      "weight": 10010
+    }
+  ]
+}

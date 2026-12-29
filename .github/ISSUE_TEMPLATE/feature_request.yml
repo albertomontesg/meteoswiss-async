@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest a new feature, endpoint, or CLI/skill enhancement
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement to `meteoswiss-async`!
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Describe the problem or use case you would like to solve.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API / CLI behavior
+      description: Describe the desired Python API, data model fields, CLI command/flags, or SKILL.md behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Share any alternative approaches or workarounds you considered.
+    validations:
+      required: false

@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
-__author__ = "albertomontesg <al.montes.gomez@gmail.com>"
-
 from .client import MeteoSwissClient
-from .const import Language
+from .const import PACKAGE_VERSION, Language
 from .errors import (
     MeteoSwissApiError,
     MeteoSwissConnectionError,
     MeteoSwissError,
     MeteoSwissInvalidResponseError,
     MeteoSwissNotFoundError,
+    MeteoSwissRateLimitError,
     MeteoSwissTimeoutError,
 )
 from .helpers import (
@@ -20,6 +18,7 @@ from .helpers import (
     find_nearest_station,
     haversine_distance_km,
     normalize_postal_code,
+    normalize_station_code,
 )
 from .model import (
     CardinalDirection,
@@ -32,6 +31,7 @@ from .model import (
     GraphLite,
     HourlyForecast,
     Icon,
+    Location,
     MeteoSwissModel,
     PollenData,
     PollenMeasurement,
@@ -51,6 +51,9 @@ from .model import (
     WebcamPreviews,
 )
 
+__version__ = PACKAGE_VERSION
+__author__ = "albertomontesg <al.montes.gomez@gmail.com>"
+
 __all__ = [
     "CardinalDirection",
     "Condition",
@@ -63,6 +66,7 @@ __all__ = [
     "HourlyForecast",
     "Icon",
     "Language",
+    "Location",
     "MeteoSwissApiError",
     "MeteoSwissClient",
     "MeteoSwissConnectionError",
@@ -70,6 +74,7 @@ __all__ = [
     "MeteoSwissInvalidResponseError",
     "MeteoSwissModel",
     "MeteoSwissNotFoundError",
+    "MeteoSwissRateLimitError",
     "MeteoSwissTimeoutError",
     "PollenData",
     "PollenMeasurement",
@@ -91,4 +96,5 @@ __all__ = [
     "find_nearest_station",
     "haversine_distance_km",
     "normalize_postal_code",
+    "normalize_station_code",
 ]
