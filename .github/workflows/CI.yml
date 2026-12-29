@@ -1,35 +1,82 @@
 name: Python CI
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-  release:
-    types: [created]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  validation:
+  lint:
+    name: Lint and format
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        tools: ["black", "bandit", "pylint", "flake8"]
-        include:
-          - tools: pytest
-            args: ""
     steps:
       - uses: actions/checkout@v4
-      - name: ${{ matrix.tools }}
-        uses: microsoft/action-python@0.7.3
+      - uses: actions/setup-python@v5
         with:
-          ${{ matrix.tools }}: true
-          args: ${{ matrix.args }}
-          workdir: "."
-          testdir: "tests"
-          python_version: 3.11.3
+          python-version: "3.12"
+      - name: Install ruff
+        run: python -m pip install --upgrade pip ruff
+      - name: Check lint
+        run: ruff check .
+      - name: Check formatting
+        run: ruff format --check .
 
-  publish:
-    uses: microsoft/action-python/.github/workflows/publish.yml@0.7.3
-    secrets:
-      PYPI_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
-      TEST_PYPI_PASSWORD: ${{ secrets.TEST_PYPI_PASSWORD  }}
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Run mypy
+        run: mypy src tests
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Run pytest
+        run: pytest
+
+  build:
+    name: Build and verify package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build and twine
+        run: python -m pip install --upgrade pip build twine
+      - name: Build sdist and wheel
+        run: python -m build
+      - name: Verify py.typed in wheel
+        run: |
+          python -c '
+          import glob, zipfile
+          wheels = glob.glob("dist/*.whl")
+          assert len(wheels) == 1, f"Expected 1 wheel, found {wheels}"
+          with zipfile.ZipFile(wheels[0]) as zf:
+              assert "meteoswiss_async/py.typed" in zf.namelist(), zf.namelist()
+          print(f"Verified meteoswiss_async/py.typed in {wheels[0]}")
+          '
+      - name: Check distributions with twine
+        run: twine check dist/*

@@ -1,0 +1,20 @@
+{
+  "KLO": {
+    "dewPoint": 5.4,
+    "globalStrahlung": 2,
+    "humidity": 81,
+    "precipitation": 0.0,
+    "pressureSea": 1023.9,
+    "pressureStandard": 1023.2,
+    "pressureStation": 972.5,
+    "snowNew": 32767,
+    "snowTotal": 32767,
+    "stationId": "KLO",
+    "sunshine": 0,
+    "temperature": 8.4,
+    "time": 1798478400000,
+    "windDirection": 244,
+    "windGust": 34.6,
+    "windSpeed": 18.4
+  }
+}
